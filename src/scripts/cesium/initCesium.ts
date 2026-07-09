@@ -21,6 +21,7 @@ import {
   Matrix3,
   Math as CesiumMath,
   Simon1994PlanetaryPositions,
+  SingleTileImageryProvider,
   SunLight,
   TileMapServiceImageryProvider,
   Transforms,
@@ -53,6 +54,14 @@ const EARTH_FOCUS_MAX_ALTITUDE_METERS = 500_000_000;
 
 const CISLUNAR_MAX_ZOOM_DISTANCE_METERS = AVERAGE_EARTH_MOON_DISTANCE_METERS * 2.4;
 const HIGH_RES_IMAGERY_TIMEOUT_MS = 5_000;
+const EARTH_OVERVIEW_TEXTURE_URL = "/textures/earth-overview.jpg";
+const EARTH_OVERVIEW_HIGH_RES_TEXTURE_URL = "/textures/earth-overview-5400.jpg";
+const EARTH_OVERVIEW_HIGH_RES_TEXTURE_MINIMUM_SIZE = 8_192;
+const EARTH_DETAIL_IMAGERY_FULL_ALTITUDE_METERS = 1_000_000;
+const EARTH_OVERVIEW_IMAGERY_FULL_ALTITUDE_METERS = 6_000_000;
+const EARTH_DETAIL_SCREEN_SPACE_ERROR = 1.35;
+const EARTH_OVERVIEW_SCREEN_SPACE_ERROR = 3.0;
+const IMAGERY_ALPHA_EPSILON = 0.01;
 const MOON_ROUTE_CONTROL_DISTANCE_RATIO = 0.42;
 const MOON_ROUTE_SIDE_OFFSET_RATIO = 0.18;
 const MOON_ROUTE_UP_OFFSET_RATIO = 0.12;
@@ -74,6 +83,14 @@ interface SceneCommandInternals {
   frustumCommandsList?: FrustumCommandStats[];
 }
 
+interface SceneContextInternals {
+  context?: {
+    _gl?: WebGLRenderingContext | WebGL2RenderingContext;
+  };
+}
+
+type RegisterDetailImageryLayer = (layer: ImageryLayer) => void;
+
 const container = document.getElementById("cesium-container");
 
 if (container) {
@@ -94,7 +111,7 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
 
   const viewer = new Viewer(target, {
     animation: false,
-    baseLayer: createNaturalEarthLayer(),
+    baseLayer: false,
     baseLayerPicker: false,
     fullscreenButton: false,
     geocoder: false,
@@ -106,6 +123,13 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
     shouldAnimate: true,
     timeline: false
   });
+  const overviewLayer = createEarthOverviewLayer(viewer);
+  viewer.imageryLayers.add(overviewLayer);
+  const naturalEarthDetailLayer = createNaturalEarthLayer();
+  viewer.imageryLayers.add(naturalEarthDetailLayer);
+  const registerDetailImageryLayer = configureEarthImageryTransition(viewer, overviewLayer, [
+    naturalEarthDetailLayer
+  ]);
 
   configureRenderQuality(viewer);
   configureGlobeDetail(viewer);
@@ -113,7 +137,7 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
   configureCenterWheelZoom(target, viewer);
   configureRealtimeLighting(viewer);
   configurePerformanceMonitor(viewer);
-  void upgradeImageryWhenAvailable(viewer);
+  void upgradeImageryWhenAvailable(viewer, registerDetailImageryLayer);
 
   viewer.scene.globe.baseColor = Color.fromCssColorString("#163b63");
   viewer.scene.globe.showGroundAtmosphere = true;
@@ -130,14 +154,36 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
   focusEarth(viewer);
 }
 
-function createNaturalEarthLayer(): ImageryLayer {
+function createEarthOverviewLayer(viewer: Viewer): ImageryLayer {
+  const overviewTextureUrl =
+    getMaximumTextureSize(viewer) >= EARTH_OVERVIEW_HIGH_RES_TEXTURE_MINIMUM_SIZE
+      ? EARTH_OVERVIEW_HIGH_RES_TEXTURE_URL
+      : EARTH_OVERVIEW_TEXTURE_URL;
+
   return ImageryLayer.fromProviderAsync(
-    TileMapServiceImageryProvider.fromUrl(buildModuleUrl("Assets/Textures/NaturalEarthII")),
-    getImageryLayerOptions()
+    SingleTileImageryProvider.fromUrl(overviewTextureUrl),
+    getOverviewImageryLayerOptions()
   );
 }
 
-async function upgradeImageryWhenAvailable(viewer: Viewer): Promise<void> {
+function getMaximumTextureSize(viewer: Viewer): number {
+  const sceneInternals = viewer.scene as unknown as SceneContextInternals;
+  const gl = sceneInternals.context?._gl;
+
+  return gl ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : 0;
+}
+
+function createNaturalEarthLayer(): ImageryLayer {
+  return ImageryLayer.fromProviderAsync(
+    TileMapServiceImageryProvider.fromUrl(buildModuleUrl("Assets/Textures/NaturalEarthII")),
+    getDetailImageryLayerOptions()
+  );
+}
+
+async function upgradeImageryWhenAvailable(
+  viewer: Viewer,
+  registerDetailImageryLayer: RegisterDetailImageryLayer
+): Promise<void> {
   const upgradeLayer = await createHighResolutionImageryLayer();
 
   if (!upgradeLayer) {
@@ -146,6 +192,7 @@ async function upgradeImageryWhenAvailable(viewer: Viewer): Promise<void> {
 
   viewer.imageryLayers.add(upgradeLayer);
   viewer.imageryLayers.raiseToTop(upgradeLayer);
+  registerDetailImageryLayer(upgradeLayer);
   viewer.scene.requestRender();
 }
 
@@ -171,7 +218,7 @@ async function createCesiumIonWorldImageryLayer(): Promise<ImageryLayer | null> 
       "Cesium ion world imagery"
     );
 
-    return new ImageryLayer(provider, getImageryLayerOptions());
+    return new ImageryLayer(provider, getDetailImageryLayerOptions());
   } catch (error) {
     console.warn("Cesium ion world imagery unavailable; trying public fallback imagery.", error);
     return null;
@@ -188,20 +235,90 @@ async function createPublicArcGisWorldImageryLayer(): Promise<ImageryLayer | nul
       "public ArcGIS world imagery"
     );
 
-    return new ImageryLayer(provider, getImageryLayerOptions());
+    return new ImageryLayer(provider, getDetailImageryLayerOptions());
   } catch (error) {
     console.warn("Public high-resolution world imagery unavailable; using local fallback imagery.", error);
     return null;
   }
 }
 
-function getImageryLayerOptions(): ImageryLayer.ConstructorOptions {
+function getOverviewImageryLayerOptions(): ImageryLayer.ConstructorOptions {
+  return {
+    alpha: 1,
+    contrast: 1.08,
+    maximumAnisotropy: 16,
+    nightAlpha: 0.62,
+    saturation: 1.04
+  };
+}
+
+function getDetailImageryLayerOptions(): ImageryLayer.ConstructorOptions {
   return {
     contrast: 1.08,
     maximumAnisotropy: 16,
     nightAlpha: 0.58,
     saturation: 1.04
   };
+}
+
+function configureEarthImageryTransition(
+  viewer: Viewer,
+  overviewLayer: ImageryLayer,
+  initialDetailLayers: ImageryLayer[]
+): RegisterDetailImageryLayer {
+  const detailLayers = [...initialDetailLayers];
+
+  const update = () => {
+    const overviewAlpha = getOverviewImageryAlpha(getCameraAltitudeMeters(viewer));
+    const isOverviewOnly = overviewAlpha >= 1 - IMAGERY_ALPHA_EPSILON;
+    const detailAlpha = isOverviewOnly ? 0 : 1 - overviewAlpha;
+
+    setImageryLayerAlpha(overviewLayer, overviewAlpha);
+    for (const detailLayer of detailLayers) {
+      setImageryLayerAlpha(detailLayer, detailAlpha);
+    }
+
+    const screenSpaceError = lerp(
+      EARTH_DETAIL_SCREEN_SPACE_ERROR,
+      EARTH_OVERVIEW_SCREEN_SPACE_ERROR,
+      overviewAlpha
+    );
+    if (Math.abs(viewer.scene.globe.maximumScreenSpaceError - screenSpaceError) > 0.05) {
+      viewer.scene.globe.maximumScreenSpaceError = screenSpaceError;
+    }
+  };
+
+  viewer.scene.preRender.addEventListener(update);
+  update();
+
+  return (layer: ImageryLayer) => {
+    detailLayers.push(layer);
+    update();
+  };
+}
+
+function getOverviewImageryAlpha(cameraAltitudeMeters: number): number {
+  const fadeProgress = clamp(
+    (cameraAltitudeMeters - EARTH_DETAIL_IMAGERY_FULL_ALTITUDE_METERS) /
+      (EARTH_OVERVIEW_IMAGERY_FULL_ALTITUDE_METERS - EARTH_DETAIL_IMAGERY_FULL_ALTITUDE_METERS),
+    0,
+    1
+  );
+
+  return smoothStep(fadeProgress);
+}
+
+function setImageryLayerAlpha(layer: ImageryLayer, alpha: number): void {
+  const clampedAlpha = clamp(alpha, 0, 1);
+  const shouldShow = clampedAlpha > IMAGERY_ALPHA_EPSILON;
+
+  if (Math.abs(layer.alpha - clampedAlpha) > 0.005) {
+    layer.alpha = clampedAlpha;
+  }
+
+  if (layer.show !== shouldShow) {
+    layer.show = shouldShow;
+  }
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
@@ -234,11 +351,12 @@ function configureRenderQuality(viewer: Viewer): void {
 function getResolutionScale(): number {
   const devicePixelRatio = window.devicePixelRatio || 1;
 
-  return Math.min(Math.max(devicePixelRatio, 1.5), 2);
+  return Math.min(Math.max(devicePixelRatio, 1.25), 1.5);
+  // Resolution for the UI apparently
 }
 
 function configureGlobeDetail(viewer: Viewer): void {
-  viewer.scene.globe.maximumScreenSpaceError = 1.35;
+  viewer.scene.globe.maximumScreenSpaceError = EARTH_DETAIL_SCREEN_SPACE_ERROR;
   viewer.scene.globe.tileCacheSize = 512;
   viewer.scene.globe.preloadAncestors = true;
   viewer.scene.globe.preloadSiblings = true;
@@ -312,10 +430,7 @@ function updatePerformancePanel(viewer: Viewer, frameSamples: number[]): void {
   const averageFrameTimeMs = getAverage(frameSamples);
   const fps = averageFrameTimeMs > 0 ? MS_PER_SECOND / averageFrameTimeMs : 0;
   const drawCommands = getDrawCommandCount(viewer);
-  const cameraAltitudeMeters = Math.max(
-    Cartesian3.magnitude(viewer.camera.positionWC) - EARTH_RADIUS_METERS,
-    0
-  );
+  const cameraAltitudeMeters = getCameraAltitudeMeters(viewer);
 
   setText("perf-fps", fps > 0 ? fps.toFixed(0) : "--");
   setText("perf-frame-time", averageFrameTimeMs > 0 ? `${averageFrameTimeMs.toFixed(1)} ms` : "--");
@@ -711,6 +826,18 @@ function normalizeCartesian(vector: Cartesian3): Cartesian3 {
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(value, minimum), maximum);
+}
+
+function getCameraAltitudeMeters(viewer: Viewer): number {
+  return Math.max(Cartesian3.magnitude(viewer.camera.positionWC) - EARTH_RADIUS_METERS, 0);
+}
+
+function lerp(start: number, end: number, amount: number): number {
+  return start + (end - start) * amount;
+}
+
+function smoothStep(t: number): number {
+  return t * t * (3 - 2 * t);
 }
 
 function formatDistance(distanceMeters: number): string {
