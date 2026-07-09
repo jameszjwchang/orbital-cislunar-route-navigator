@@ -23,20 +23,26 @@ const assumptions: Assumption[] = [
 ];
 ---
 
-<aside class="control-panel assumptions-panel" aria-labelledby="assumptions-panel-title">
-  <div class="panel-heading compact">
-    <p class="eyebrow">Model Status</p>
-    <h2 id="assumptions-panel-title">Assumptions</h2>
-  </div>
+<details class="assumptions-popover">
+  <summary class="assumptions-trigger" aria-label="Show model status assumptions">
+    <span aria-hidden="true">i</span>
+  </summary>
 
-  <ul class="assumption-list">
-    {
-      assumptions.map((assumption) => (
-        <li>
-          <strong>{assumption.title}</strong>
-          <span>{assumption.detail}</span>
-        </li>
-      ))
-    }
-  </ul>
-</aside>
+  <aside class="control-panel assumptions-panel" aria-labelledby="assumptions-panel-title">
+    <div class="panel-heading compact">
+      <p class="eyebrow">Model Status</p>
+      <h2 id="assumptions-panel-title">Assumptions</h2>
+    </div>
+
+    <ul class="assumption-list">
+      {
+        assumptions.map((assumption) => (
+          <li>
+            <strong>{assumption.title}</strong>
+            <span>{assumption.detail}</span>
+          </li>
+        ))
+      }
+    </ul>
+  </aside>
+</details>

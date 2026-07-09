@@ -1,18 +1,25 @@
 import "cesium/Build/Cesium/Widgets/widgets.css";
 
 import {
+  ArcGisMapServerImageryProvider,
   BoundingSphere,
   buildModuleUrl,
+  CameraEventType,
   Cartesian2,
   Cartesian3,
+  ClockStep,
   Color,
   ConstantProperty,
+  createWorldImageryAsync,
   Entity,
   HeadingPitchRange,
   ImageryLayer,
   Ion,
+  IonWorldImageryStyle,
+  JulianDate,
   LabelStyle,
   Math as CesiumMath,
+  SunLight,
   TileMapServiceImageryProvider,
   VerticalOrigin,
   Viewer
@@ -34,6 +41,12 @@ import type { LaunchSite, RouteResult, RouteType, TargetId, Vector3Meters } from
 const MOON_DISTANCE_VISUAL_SCALE = 0.18;
 const ROUTE_ENTITY_ID = "active-placeholder-route";
 const MOON_ENTITY_ID = "moon-placeholder";
+const EARTH_FOCUS_LONGITUDE_DEG = -60;
+const EARTH_FOCUS_LATITUDE_DEG = 18;
+const EARTH_FOCUS_ALTITUDE_METERS = 24_000_000;
+const HIGH_RES_IMAGERY_TIMEOUT_MS = 5_000;
+const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
+  "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer";
 
 const container = document.getElementById("cesium-container");
 
@@ -53,13 +66,9 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
     Ion.defaultAccessToken = ionToken;
   }
 
-  const naturalEarthLayer = ImageryLayer.fromProviderAsync(
-    TileMapServiceImageryProvider.fromUrl(buildModuleUrl("Assets/Textures/NaturalEarthII"))
-  );
-
   const viewer = new Viewer(target, {
     animation: false,
-    baseLayer: naturalEarthLayer,
+    baseLayer: createNaturalEarthLayer(),
     baseLayerPicker: false,
     fullscreenButton: false,
     geocoder: false,
@@ -72,7 +81,13 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
     timeline: false
   });
 
-  viewer.scene.globe.enableLighting = true;
+  configureRenderQuality(viewer);
+  configureGlobeDetail(viewer);
+  configureCenterWheelZoom(target, viewer);
+  configureRealtimeLighting(viewer);
+  void upgradeImageryWhenAvailable(viewer);
+
+  viewer.scene.globe.baseColor = Color.fromCssColorString("#163b63");
   viewer.scene.globe.showGroundAtmosphere = true;
   if (viewer.scene.skyAtmosphere) {
     viewer.scene.skyAtmosphere.show = true;
@@ -85,7 +100,166 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
   wireInterfaceControls(viewer, launchMarkers, moonEntity);
 
   refreshRoute(viewer);
-  focusEarth(viewer, getSelectedLaunchSite());
+  focusEarth(viewer);
+}
+
+function createNaturalEarthLayer(): ImageryLayer {
+  return ImageryLayer.fromProviderAsync(
+    TileMapServiceImageryProvider.fromUrl(buildModuleUrl("Assets/Textures/NaturalEarthII")),
+    getImageryLayerOptions()
+  );
+}
+
+async function upgradeImageryWhenAvailable(viewer: Viewer): Promise<void> {
+  const upgradeLayer = await createHighResolutionImageryLayer();
+
+  if (!upgradeLayer) {
+    return;
+  }
+
+  viewer.imageryLayers.add(upgradeLayer);
+  viewer.imageryLayers.raiseToTop(upgradeLayer);
+  viewer.scene.requestRender();
+}
+
+async function createHighResolutionImageryLayer(): Promise<ImageryLayer | null> {
+  const ionLayer = await createCesiumIonWorldImageryLayer();
+
+  if (ionLayer) {
+    return ionLayer;
+  }
+
+  return createPublicArcGisWorldImageryLayer();
+}
+
+async function createCesiumIonWorldImageryLayer(): Promise<ImageryLayer | null> {
+  if (!import.meta.env.PUBLIC_CESIUM_ION_TOKEN) {
+    return null;
+  }
+
+  try {
+    const provider = await withTimeout(
+      createWorldImageryAsync({ style: IonWorldImageryStyle.AERIAL }),
+      HIGH_RES_IMAGERY_TIMEOUT_MS,
+      "Cesium ion world imagery"
+    );
+
+    return new ImageryLayer(provider, getImageryLayerOptions());
+  } catch (error) {
+    console.warn("Cesium ion world imagery unavailable; trying public fallback imagery.", error);
+    return null;
+  }
+}
+
+async function createPublicArcGisWorldImageryLayer(): Promise<ImageryLayer | null> {
+  try {
+    const provider = await withTimeout(
+      ArcGisMapServerImageryProvider.fromUrl(PUBLIC_ARCGIS_WORLD_IMAGERY_URL, {
+        enablePickFeatures: false
+      }),
+      HIGH_RES_IMAGERY_TIMEOUT_MS,
+      "public ArcGIS world imagery"
+    );
+
+    return new ImageryLayer(provider, getImageryLayerOptions());
+  } catch (error) {
+    console.warn("Public high-resolution world imagery unavailable; using local fallback imagery.", error);
+    return null;
+  }
+}
+
+function getImageryLayerOptions(): ImageryLayer.ConstructorOptions {
+  return {
+    contrast: 1.08,
+    maximumAnisotropy: 16,
+    nightAlpha: 0.58,
+    saturation: 1.04
+  };
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timeoutId: number | undefined;
+
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = window.setTimeout(() => {
+      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timeoutId !== undefined) {
+      window.clearTimeout(timeoutId);
+    }
+  }
+}
+
+function configureRenderQuality(viewer: Viewer): void {
+  viewer.resolutionScale = getResolutionScale();
+  viewer.scene.postProcessStages.fxaa.enabled = true;
+
+  window.addEventListener("resize", () => {
+    viewer.resolutionScale = getResolutionScale();
+  });
+}
+
+function getResolutionScale(): number {
+  const devicePixelRatio = window.devicePixelRatio || 1;
+
+  return Math.min(Math.max(devicePixelRatio, 1.5), 2);
+}
+
+function configureGlobeDetail(viewer: Viewer): void {
+  viewer.scene.globe.maximumScreenSpaceError = 1.35;
+  viewer.scene.globe.tileCacheSize = 512;
+  viewer.scene.globe.preloadAncestors = true;
+  viewer.scene.globe.preloadSiblings = true;
+}
+
+function configureRealtimeLighting(viewer: Viewer): void {
+  // Visual solar lighting only: mission timing and ephemerides still belong in orbital modules.
+  viewer.clock.currentTime = JulianDate.fromDate(new Date());
+  viewer.clock.clockStep = ClockStep.SYSTEM_CLOCK;
+  viewer.clock.shouldAnimate = true;
+
+  viewer.scene.light = new SunLight({ intensity: 2.05 });
+  viewer.scene.sunBloom = true;
+  if (viewer.scene.sun) {
+    viewer.scene.sun.show = true;
+    viewer.scene.sun.glowFactor = 1.8;
+  }
+
+  viewer.scene.globe.enableLighting = true;
+  viewer.scene.globe.dynamicAtmosphereLighting = true;
+  viewer.scene.globe.dynamicAtmosphereLightingFromSun = true;
+  viewer.scene.globe.lambertDiffuseMultiplier = 0.92;
+}
+
+function configureCenterWheelZoom(target: HTMLElement, viewer: Viewer): void {
+  viewer.scene.screenSpaceCameraController.zoomEventTypes = [
+    CameraEventType.RIGHT_DRAG,
+    CameraEventType.PINCH
+  ];
+
+  target.addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault();
+
+      const cameraDistanceFromEarthCenter = Cartesian3.magnitude(viewer.camera.positionWC);
+      const heightAboveEarth = Math.max(cameraDistanceFromEarthCenter - EARTH_RADIUS_METERS, 10_000);
+      const zoomRatio = Math.min(Math.abs(event.deltaY) / 600, 0.45);
+      const zoomAmount = Math.max(heightAboveEarth * zoomRatio, 5_000);
+
+      if (event.deltaY < 0) {
+        viewer.camera.zoomIn(zoomAmount);
+      } else {
+        viewer.camera.zoomOut(zoomAmount);
+      }
+    },
+    { passive: false }
+  );
 }
 
 function createLaunchSiteMarkers(viewer: Viewer): Map<string, Entity> {
@@ -192,7 +366,7 @@ function wireInterfaceControls(
       const action = button.dataset.cesiumAction;
 
       if (action === "focus-earth") {
-        focusEarth(viewer, getSelectedLaunchSite());
+        focusEarth(viewer);
       }
 
       if (action === "focus-moon") {
@@ -264,15 +438,19 @@ function setSelectedMarker(markers: Map<string, Entity>, selectedSiteId: string)
   }
 }
 
-function focusEarth(viewer: Viewer, launchSite: LaunchSite): void {
+function focusEarth(viewer: Viewer): void {
   viewer.camera.flyTo({
-    destination: Cartesian3.fromDegrees(launchSite.longitudeDeg, launchSite.latitudeDeg, 11_000_000),
+    destination: Cartesian3.fromDegrees(
+      EARTH_FOCUS_LONGITUDE_DEG,
+      EARTH_FOCUS_LATITUDE_DEG,
+      EARTH_FOCUS_ALTITUDE_METERS
+    ),
     orientation: {
-      heading: CesiumMath.toRadians(0),
-      pitch: CesiumMath.toRadians(-65),
+      heading: 0,
+      pitch: CesiumMath.toRadians(-90),
       roll: 0
     },
-    duration: 1.4
+    duration: 1.2
   });
 }
 
