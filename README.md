@@ -1,4 +1,4 @@
-# Orbital Cislunar Route Navigation
+# Orbital Cislunar Route Navigator
 
 Interactive educational route visualization for Earth-orbit and Earth-Moon concepts.
 

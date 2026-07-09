@@ -18,9 +18,12 @@ import {
   IonWorldImageryStyle,
   JulianDate,
   LabelStyle,
+  Matrix3,
   Math as CesiumMath,
+  Simon1994PlanetaryPositions,
   SunLight,
   TileMapServiceImageryProvider,
+  Transforms,
   VerticalOrigin,
   Viewer
 } from "cesium";
@@ -38,15 +41,37 @@ import {
 } from "@/lib/orbital/mockRoute";
 import type { LaunchSite, RouteResult, RouteType, TargetId, Vector3Meters } from "@/lib/orbital/types";
 
-const MOON_DISTANCE_VISUAL_SCALE = 0.18;
 const ROUTE_ENTITY_ID = "active-placeholder-route";
-const MOON_ENTITY_ID = "moon-placeholder";
 const EARTH_FOCUS_LONGITUDE_DEG = -60;
 const EARTH_FOCUS_LATITUDE_DEG = 18;
 const EARTH_FOCUS_ALTITUDE_METERS = 24_000_000;
+
+// Manual Earth zoom tuning: adjust these altitude limits to change Earth-focused zoom range.
+const EARTH_FOCUS_MIN_ALTITUDE_METERS = 1_250_000;
+const EARTH_FOCUS_MAX_ALTITUDE_METERS = 52_000_000;
+
+const CISLUNAR_MAX_ZOOM_DISTANCE_METERS = AVERAGE_EARTH_MOON_DISTANCE_METERS * 2.4;
 const HIGH_RES_IMAGERY_TIMEOUT_MS = 5_000;
+const MOON_ROUTE_CONTROL_DISTANCE_RATIO = 0.42;
+const MOON_ROUTE_SIDE_OFFSET_RATIO = 0.18;
+const MOON_ROUTE_UP_OFFSET_RATIO = 0.12;
+const FULL_ROUTE_SIDEBAR_COMPENSATION_RATIO = 0.35;
+const PERFORMANCE_UPDATE_INTERVAL_MS = 500;
+const PERFORMANCE_SAMPLE_COUNT = 90;
+const MS_PER_SECOND = 1_000;
 const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
   "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer";
+
+interface FrustumCommandStats {
+  indices?: number[];
+}
+
+interface SceneCommandInternals {
+  frameState?: {
+    commandList?: unknown[];
+  };
+  frustumCommandsList?: FrustumCommandStats[];
+}
 
 const container = document.getElementById("cesium-container");
 
@@ -83,8 +108,10 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
 
   configureRenderQuality(viewer);
   configureGlobeDetail(viewer);
+  applyEarthZoomLimits(viewer);
   configureCenterWheelZoom(target, viewer);
   configureRealtimeLighting(viewer);
+  configurePerformanceMonitor(viewer);
   void upgradeImageryWhenAvailable(viewer);
 
   viewer.scene.globe.baseColor = Color.fromCssColorString("#163b63");
@@ -95,9 +122,8 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
   viewer.scene.fog.enabled = true;
 
   const launchMarkers = createLaunchSiteMarkers(viewer);
-  const moonEntity = createMoonMarker(viewer);
 
-  wireInterfaceControls(viewer, launchMarkers, moonEntity);
+  wireInterfaceControls(viewer, launchMarkers);
 
   refreshRoute(viewer);
   focusEarth(viewer);
@@ -217,6 +243,22 @@ function configureGlobeDetail(viewer: Viewer): void {
   viewer.scene.globe.preloadSiblings = true;
 }
 
+function applyEarthZoomLimits(viewer: Viewer): void {
+  const controller = viewer.scene.screenSpaceCameraController;
+
+  controller.minimumZoomDistance = EARTH_RADIUS_METERS + EARTH_FOCUS_MIN_ALTITUDE_METERS;
+  controller.maximumZoomDistance = EARTH_RADIUS_METERS + EARTH_FOCUS_MAX_ALTITUDE_METERS;
+  controller.enableCollisionDetection = true;
+}
+
+function applyCislunarZoomLimits(viewer: Viewer): void {
+  const controller = viewer.scene.screenSpaceCameraController;
+
+  controller.minimumZoomDistance = EARTH_RADIUS_METERS + EARTH_FOCUS_MIN_ALTITUDE_METERS;
+  controller.maximumZoomDistance = CISLUNAR_MAX_ZOOM_DISTANCE_METERS;
+  controller.enableCollisionDetection = true;
+}
+
 function configureRealtimeLighting(viewer: Viewer): void {
   // Visual solar lighting only: mission timing and ephemerides still belong in orbital modules.
   viewer.clock.currentTime = JulianDate.fromDate(new Date());
@@ -229,11 +271,91 @@ function configureRealtimeLighting(viewer: Viewer): void {
     viewer.scene.sun.show = true;
     viewer.scene.sun.glowFactor = 1.8;
   }
+  if (viewer.scene.moon) {
+    viewer.scene.moon.show = true;
+  }
 
   viewer.scene.globe.enableLighting = true;
   viewer.scene.globe.dynamicAtmosphereLighting = true;
   viewer.scene.globe.dynamicAtmosphereLightingFromSun = true;
   viewer.scene.globe.lambertDiffuseMultiplier = 0.92;
+}
+
+function configurePerformanceMonitor(viewer: Viewer): void {
+  const frameSamples: number[] = [];
+  let lastFrameTimeMs = performance.now();
+  let lastUpdateTimeMs = 0;
+
+  viewer.scene.postRender.addEventListener(() => {
+    const nowMs = performance.now();
+    const frameTimeMs = nowMs - lastFrameTimeMs;
+    lastFrameTimeMs = nowMs;
+
+    if (frameTimeMs > 0 && frameTimeMs < MS_PER_SECOND) {
+      frameSamples.push(frameTimeMs);
+      if (frameSamples.length > PERFORMANCE_SAMPLE_COUNT) {
+        frameSamples.shift();
+      }
+    }
+
+    if (nowMs - lastUpdateTimeMs < PERFORMANCE_UPDATE_INTERVAL_MS) {
+      return;
+    }
+
+    lastUpdateTimeMs = nowMs;
+    updatePerformancePanel(viewer, frameSamples);
+  });
+}
+
+function updatePerformancePanel(viewer: Viewer, frameSamples: number[]): void {
+  const averageFrameTimeMs = getAverage(frameSamples);
+  const fps = averageFrameTimeMs > 0 ? MS_PER_SECOND / averageFrameTimeMs : 0;
+  const drawCommands = getDrawCommandCount(viewer);
+  const cameraAltitudeMeters = Math.max(
+    Cartesian3.magnitude(viewer.camera.positionWC) - EARTH_RADIUS_METERS,
+    0
+  );
+
+  setText("perf-fps", fps > 0 ? fps.toFixed(0) : "--");
+  setText("perf-frame-time", averageFrameTimeMs > 0 ? `${averageFrameTimeMs.toFixed(1)} ms` : "--");
+  setText("perf-draw-commands", drawCommands === null ? "--" : drawCommands.toString());
+  setText(
+    "perf-canvas-resolution",
+    `${viewer.scene.drawingBufferWidth} x ${viewer.scene.drawingBufferHeight}`
+  );
+  setText("perf-resolution-scale", viewer.resolutionScale.toFixed(2));
+  setText("perf-imagery-layers", viewer.imageryLayers.length.toString());
+  setText("perf-camera-altitude", formatDistance(cameraAltitudeMeters));
+}
+
+function getAverage(values: number[]): number {
+  if (values.length === 0) {
+    return 0;
+  }
+
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function getDrawCommandCount(viewer: Viewer): number | null {
+  const sceneInternals = viewer.scene as unknown as SceneCommandInternals;
+  const commandListLength = sceneInternals.frameState?.commandList?.length;
+
+  if (typeof commandListLength === "number" && commandListLength > 0) {
+    return commandListLength;
+  }
+
+  const frustumCommands = sceneInternals.frustumCommandsList;
+  if (!frustumCommands) {
+    return null;
+  }
+
+  const frustumCommandCount = frustumCommands.reduce((total, frustum) => {
+    const indices = frustum.indices ?? [];
+
+    return total + indices.reduce((sum, index) => sum + index, 0);
+  }, 0);
+
+  return frustumCommandCount > 0 ? frustumCommandCount : null;
 }
 
 function configureCenterWheelZoom(target: HTMLElement, viewer: Viewer): void {
@@ -251,11 +373,26 @@ function configureCenterWheelZoom(target: HTMLElement, viewer: Viewer): void {
       const heightAboveEarth = Math.max(cameraDistanceFromEarthCenter - EARTH_RADIUS_METERS, 10_000);
       const zoomRatio = Math.min(Math.abs(event.deltaY) / 600, 0.45);
       const zoomAmount = Math.max(heightAboveEarth * zoomRatio, 5_000);
+      const controller = viewer.scene.screenSpaceCameraController;
+      const requestedDistance =
+        event.deltaY < 0
+          ? cameraDistanceFromEarthCenter - zoomAmount
+          : cameraDistanceFromEarthCenter + zoomAmount;
+      const clampedDistance = clamp(
+        requestedDistance,
+        controller.minimumZoomDistance,
+        controller.maximumZoomDistance
+      );
+      const clampedZoomAmount = Math.abs(cameraDistanceFromEarthCenter - clampedDistance);
 
-      if (event.deltaY < 0) {
-        viewer.camera.zoomIn(zoomAmount);
+      if (clampedZoomAmount < 1) {
+        return;
+      }
+
+      if (clampedDistance < cameraDistanceFromEarthCenter) {
+        viewer.camera.zoomIn(clampedZoomAmount);
       } else {
-        viewer.camera.zoomOut(zoomAmount);
+        viewer.camera.zoomOut(clampedZoomAmount);
       }
     },
     { passive: false }
@@ -298,47 +435,7 @@ function createLaunchSiteMarkers(viewer: Viewer): Map<string, Entity> {
   return markers;
 }
 
-function createMoonMarker(viewer: Viewer): Entity {
-  const moonPosition = projectForCislunarDisplay({
-    x: AVERAGE_EARTH_MOON_DISTANCE_METERS,
-    y: 0,
-    z: 0
-  });
-
-  return viewer.entities.add({
-    id: MOON_ENTITY_ID,
-    name: "Moon placeholder",
-    description:
-      "A visually compressed Moon marker. The real average Earth-Moon distance is stored in SI units and the display distance is scaled for readability.",
-    position: moonPosition,
-    ellipsoid: {
-      radii: new Cartesian3(
-        MOON_RADIUS_METERS * MOON_DISTANCE_VISUAL_SCALE,
-        MOON_RADIUS_METERS * MOON_DISTANCE_VISUAL_SCALE,
-        MOON_RADIUS_METERS * MOON_DISTANCE_VISUAL_SCALE
-      ),
-      material: Color.fromCssColorString("#d8dde6").withAlpha(0.9),
-      outline: true,
-      outlineColor: Color.fromCssColorString("#8fa1b6").withAlpha(0.9)
-    },
-    label: {
-      text: "Moon placeholder",
-      fillColor: Color.WHITE,
-      font: "14px system-ui, sans-serif",
-      outlineColor: Color.BLACK,
-      outlineWidth: 3,
-      pixelOffset: new Cartesian2(0, -26),
-      style: LabelStyle.FILL_AND_OUTLINE,
-      verticalOrigin: VerticalOrigin.BOTTOM
-    }
-  });
-}
-
-function wireInterfaceControls(
-  viewer: Viewer,
-  launchMarkers: Map<string, Entity>,
-  moonEntity: Entity
-): void {
+function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity>): void {
   const routeTypeSelect = getSelect("route-type");
   const launchSiteSelect = getSelect("launch-site");
   const targetSelect = getSelect("target");
@@ -370,11 +467,11 @@ function wireInterfaceControls(
       }
 
       if (action === "focus-moon") {
-        focusMoon(viewer, moonEntity);
+        focusMoon(viewer);
       }
 
       if (action === "show-full-route") {
-        showFullRoute(viewer, moonEntity);
+        showFullRoute(viewer);
       }
     });
   });
@@ -397,7 +494,7 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
     viewer.entities.remove(existingRoute);
   }
 
-  const positions = route.trajectory.map((point) => projectForCislunarDisplay(point.positionMeters));
+  const positions = getRoutePositions(viewer, route);
   const color =
     route.routeType === "earth-to-moon"
       ? Color.fromCssColorString("#9ffcff")
@@ -439,6 +536,8 @@ function setSelectedMarker(markers: Map<string, Entity>, selectedSiteId: string)
 }
 
 function focusEarth(viewer: Viewer): void {
+  applyEarthZoomLimits(viewer);
+
   viewer.camera.flyTo({
     destination: Cartesian3.fromDegrees(
       EARTH_FOCUS_LONGITUDE_DEG,
@@ -454,51 +553,171 @@ function focusEarth(viewer: Viewer): void {
   });
 }
 
-function focusMoon(viewer: Viewer, moonEntity: Entity): void {
-  const position = moonEntity.position?.getValue(viewer.clock.currentTime);
+function focusMoon(viewer: Viewer): void {
+  applyCislunarZoomLimits(viewer);
 
-  if (!position) {
-    return;
-  }
-
-  viewer.camera.flyToBoundingSphere(new BoundingSphere(position, MOON_RADIUS_METERS), {
+  viewer.camera.flyToBoundingSphere(new BoundingSphere(getMoonPositionFixed(viewer), MOON_RADIUS_METERS), {
     duration: 1.4,
     offset: new HeadingPitchRange(0, CesiumMath.toRadians(-20), MOON_RADIUS_METERS * 7)
   });
 }
 
-function showFullRoute(viewer: Viewer, moonEntity: Entity): void {
-  const routeEntity = viewer.entities.getById(ROUTE_ENTITY_ID);
+function showFullRoute(viewer: Viewer): void {
+  applyCislunarZoomLimits(viewer);
 
-  if (routeEntity) {
-    void viewer.flyTo([routeEntity, moonEntity], {
-      duration: 1.5,
-      offset: new HeadingPitchRange(CesiumMath.toRadians(-35), CesiumMath.toRadians(-30), 40_000_000)
-    });
-  }
+  const route = getMockRoute({
+    routeType: readRouteType(),
+    launchSiteId: getSelectedLaunchSite().id,
+    targetId: readTargetId()
+  });
+  const routePositions = getRoutePositions(viewer, route);
+  const boundingSphere = BoundingSphere.fromPoints(routePositions);
+
+  flyToRouteOverview(viewer, routePositions, boundingSphere);
 }
 
-// Cislunar distances are visually compressed so Earth, Moon, and transfer arc fit in one scene.
-function projectForCislunarDisplay(position: Vector3Meters): Cartesian3 {
-  const magnitude = Math.hypot(position.x, position.y, position.z);
-
-  if (magnitude <= EARTH_RADIUS_METERS * 1.4) {
-    return Cartesian3.fromElements(position.x, position.y, position.z);
+function getRoutePositions(viewer: Viewer, route: RouteResult): Cartesian3[] {
+  if (route.routeType !== "earth-to-moon") {
+    return route.trajectory.map((point) => vectorToCartesian(point.positionMeters));
   }
 
-  const unit = {
-    x: position.x / magnitude,
-    y: position.y / magnitude,
-    z: position.z / magnitude
-  };
-  const displayMagnitude =
-    EARTH_RADIUS_METERS + (magnitude - EARTH_RADIUS_METERS) * MOON_DISTANCE_VISUAL_SCALE;
+  return getMoonRoutePositions(viewer, route);
+}
 
-  return Cartesian3.fromElements(
-    unit.x * displayMagnitude,
-    unit.y * displayMagnitude,
-    unit.z * displayMagnitude
+function getMoonRoutePositions(viewer: Viewer, route: RouteResult): Cartesian3[] {
+  const start = vectorToCartesian(route.trajectory[0].positionMeters);
+  const moonPosition = getMoonPositionFixed(viewer);
+  const moonDistance = Cartesian3.magnitude(moonPosition);
+  const moonAxis = normalizeCartesian(moonPosition);
+  const sideAxis = getPerpendicularAxis(moonAxis);
+  const upAxis = normalizeCartesian(Cartesian3.cross(sideAxis, moonAxis, new Cartesian3()));
+  const control = addCartesian(
+    scaleCartesian(moonAxis, moonDistance * MOON_ROUTE_CONTROL_DISTANCE_RATIO),
+    addCartesian(
+      scaleCartesian(sideAxis, moonDistance * MOON_ROUTE_SIDE_OFFSET_RATIO),
+      scaleCartesian(upAxis, moonDistance * MOON_ROUTE_UP_OFFSET_RATIO)
+    )
   );
+
+  return route.trajectory.map((_, index) => {
+    const t = route.trajectory.length === 1 ? 1 : index / (route.trajectory.length - 1);
+
+    return quadraticBezierCartesian(start, control, moonPosition, t);
+  });
+}
+
+function getMoonPositionFixed(viewer: Viewer): Cartesian3 {
+  const time = viewer.clock.currentTime;
+  const icrfToFixed =
+    Transforms.computeIcrfToFixedMatrix(time, new Matrix3()) ??
+    Transforms.computeTemeToPseudoFixedMatrix(time, new Matrix3());
+  const moonInInertial = Simon1994PlanetaryPositions.computeMoonPositionInEarthInertialFrame(
+    time,
+    new Cartesian3()
+  );
+
+  return Matrix3.multiplyByVector(icrfToFixed, moonInInertial, new Cartesian3());
+}
+
+function flyToRouteOverview(
+  viewer: Viewer,
+  routePositions: Cartesian3[],
+  boundingSphere: BoundingSphere
+): void {
+  if (routePositions.length < 2) {
+    return;
+  }
+
+  const start = routePositions[0];
+  const end = routePositions[routePositions.length - 1];
+  const midpoint = routePositions[Math.floor(routePositions.length / 2)];
+  const routeAxis = normalizeCartesian(subtractCartesian(end, start));
+  const arcAxis = normalizeCartesian(subtractCartesian(midpoint, boundingSphere.center));
+  const routePlaneNormal = getSafeNormal(routeAxis, arcAxis);
+  const framingCenter = subtractCartesian(
+    boundingSphere.center,
+    scaleCartesian(routeAxis, boundingSphere.radius * FULL_ROUTE_SIDEBAR_COMPENSATION_RATIO)
+  );
+  const destination = addCartesian(
+    framingCenter,
+    scaleCartesian(routePlaneNormal, boundingSphere.radius * 4.5)
+  );
+  const direction = normalizeCartesian(subtractCartesian(framingCenter, destination));
+  const up = getSafeNormal(routeAxis, direction);
+
+  viewer.camera.flyTo({
+    destination,
+    orientation: {
+      direction,
+      up
+    },
+    duration: 1.5
+  });
+}
+
+function vectorToCartesian(position: Vector3Meters): Cartesian3 {
+  return Cartesian3.fromElements(position.x, position.y, position.z);
+}
+
+function getPerpendicularAxis(axis: Cartesian3): Cartesian3 {
+  const referenceAxis =
+    Math.abs(Cartesian3.dot(axis, Cartesian3.UNIT_Z)) > 0.92
+      ? Cartesian3.UNIT_X
+      : Cartesian3.UNIT_Z;
+
+  return normalizeCartesian(Cartesian3.cross(referenceAxis, axis, new Cartesian3()));
+}
+
+function getSafeNormal(firstAxis: Cartesian3, secondAxis: Cartesian3): Cartesian3 {
+  const normal = Cartesian3.cross(firstAxis, secondAxis, new Cartesian3());
+
+  if (Cartesian3.magnitude(normal) < 1e-6) {
+    return getPerpendicularAxis(firstAxis);
+  }
+
+  return normalizeCartesian(normal);
+}
+
+function quadraticBezierCartesian(
+  start: Cartesian3,
+  control: Cartesian3,
+  end: Cartesian3,
+  t: number
+): Cartesian3 {
+  const inverse = 1 - t;
+  const startTerm = scaleCartesian(start, inverse * inverse);
+  const controlTerm = scaleCartesian(control, 2 * inverse * t);
+  const endTerm = scaleCartesian(end, t * t);
+
+  return addCartesian(addCartesian(startTerm, controlTerm), endTerm);
+}
+
+function addCartesian(a: Cartesian3, b: Cartesian3): Cartesian3 {
+  return Cartesian3.add(a, b, new Cartesian3());
+}
+
+function subtractCartesian(a: Cartesian3, b: Cartesian3): Cartesian3 {
+  return Cartesian3.subtract(a, b, new Cartesian3());
+}
+
+function scaleCartesian(vector: Cartesian3, factor: number): Cartesian3 {
+  return Cartesian3.multiplyByScalar(vector, factor, new Cartesian3());
+}
+
+function normalizeCartesian(vector: Cartesian3): Cartesian3 {
+  return Cartesian3.normalize(vector, new Cartesian3());
+}
+
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.min(Math.max(value, minimum), maximum);
+}
+
+function formatDistance(distanceMeters: number): string {
+  if (distanceMeters >= 1_000_000) {
+    return `${(distanceMeters / 1_000_000).toFixed(1)} Mm`;
+  }
+
+  return `${(distanceMeters / 1_000).toFixed(0)} km`;
 }
 
 function getSelectedLaunchSite(): LaunchSite {
