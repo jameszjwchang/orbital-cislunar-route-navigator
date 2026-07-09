@@ -1,0 +1,42 @@
+---
+import type { Assumption } from "@/lib/orbital/types";
+
+const assumptions: Assumption[] = [
+  {
+    title: "Educational visualization",
+    detail: "This is an educational visualization for exploring space-navigation concepts."
+  },
+  {
+    title: "No ascent simulation",
+    detail: "It does not simulate real rocket ascent, staging, guidance, or propulsion."
+  },
+  {
+    title: "Ignored operational constraints",
+    detail:
+      "It ignores atmosphere, weather, thrust profile, n-body perturbations, launch vehicle constraints, and real mission safety constraints."
+  },
+  {
+    title: "Future physics path",
+    detail:
+      "Future versions may use Hohmann transfers, patched conics, Lambert solving, and JPL Horizons ephemeris data."
+  }
+];
+---
+
+<aside class="control-panel assumptions-panel" aria-labelledby="assumptions-panel-title">
+  <div class="panel-heading compact">
+    <p class="eyebrow">Model Status</p>
+    <h2 id="assumptions-panel-title">Assumptions</h2>
+  </div>
+
+  <ul class="assumption-list">
+    {
+      assumptions.map((assumption) => (
+        <li>
+          <strong>{assumption.title}</strong>
+          <span>{assumption.detail}</span>
+        </li>
+      ))
+    }
+  </ul>
+</aside>

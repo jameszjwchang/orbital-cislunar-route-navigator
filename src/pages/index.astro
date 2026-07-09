@@ -1,0 +1,26 @@
+---
+import AssumptionsPanel from "@/components/AssumptionsPanel.astro";
+import CesiumGlobe from "@/components/CesiumGlobe.astro";
+import RoutePanel from "@/components/RoutePanel.astro";
+import "@/styles/global.css";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="description" content="Educational 3D orbital and cislunar route visualization." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Orbital Cislunar Route Navigation</title>
+  </head>
+  <body>
+    <main class="app-shell">
+      <CesiumGlobe />
+
+      <div class="interface-layer">
+        <RoutePanel />
+        <AssumptionsPanel />
+      </div>
+    </main>
+  </body>
+</html>

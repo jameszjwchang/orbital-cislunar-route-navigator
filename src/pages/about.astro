@@ -1,0 +1,56 @@
+---
+import "@/styles/global.css";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="description" content="About the orbital cislunar route navigation visualization." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>About | Orbital Cislunar Route Navigation</title>
+  </head>
+  <body class="about-page">
+    <main class="about-shell">
+      <a class="back-link" href="/">Back to planner</a>
+
+      <section class="about-hero">
+        <p class="eyebrow">Project Brief</p>
+        <h1>Orbital Cislunar Route Navigation</h1>
+        <p>
+          This project is an interactive educational website for visualizing simplified
+          Earth-orbit and Earth-Moon route concepts in a 3D CesiumJS scene.
+        </p>
+      </section>
+
+      <section class="about-grid">
+        <article>
+          <h2>Goal</h2>
+          <p>
+            The first version focuses on project setup, clean structure, and an
+            impressive globe-based visualization. Users can choose a launch site,
+            route type, and target, then inspect a mock route.
+          </p>
+        </article>
+
+        <article>
+          <h2>Scientific limits</h2>
+          <p>
+            The current route is not a flight solution. It does not model real rocket
+            ascent, atmosphere, weather, launch windows, thrust profiles, n-body
+            perturbations, vehicle limits, or mission safety constraints.
+          </p>
+        </article>
+
+        <article>
+          <h2>Future direction</h2>
+          <p>
+            Later versions can add Hohmann transfers, patched conics, Lambert solving,
+            launch-window reasoning, and JPL Horizons ephemeris data while preserving
+            a clear separation between physics modules and interface code.
+          </p>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

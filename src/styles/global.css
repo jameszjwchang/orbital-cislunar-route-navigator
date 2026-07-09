@@ -1,0 +1,343 @@
+:root {
+  color-scheme: dark;
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --bg: #03070d;
+  --panel: rgba(7, 16, 26, 0.82);
+  --panel-strong: rgba(11, 25, 39, 0.92);
+  --border: rgba(141, 224, 255, 0.18);
+  --border-strong: rgba(141, 224, 255, 0.34);
+  --text: #edf7ff;
+  --muted: #a7b7c8;
+  --soft: #6f8296;
+  --accent: #58d7ff;
+  --accent-warm: #f6b24a;
+  --danger-space: #d96459;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  overflow: hidden;
+}
+
+button,
+select {
+  font: inherit;
+}
+
+button {
+  min-height: 40px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: rgba(17, 40, 60, 0.9);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease,
+    transform 160ms ease;
+}
+
+button:hover {
+  border-color: rgba(246, 178, 74, 0.72);
+  background: rgba(27, 55, 77, 0.94);
+  transform: translateY(-1px);
+}
+
+button:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent-warm);
+  outline-offset: 3px;
+}
+
+.app-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 68% 30%, rgba(88, 215, 255, 0.14), transparent 32%),
+    radial-gradient(circle at 50% 82%, rgba(246, 178, 74, 0.1), transparent 36%),
+    var(--bg);
+}
+
+.cesium-container {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.cesium-viewer,
+.cesium-viewer-cesiumWidgetContainer,
+.cesium-widget,
+.cesium-widget canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.interface-layer {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+  height: 100%;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.control-panel {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, rgba(11, 25, 39, 0.95), rgba(5, 13, 22, 0.82)),
+    var(--panel);
+  box-shadow: 0 22px 80px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(18px);
+  pointer-events: auto;
+}
+
+.route-panel {
+  display: grid;
+  gap: 18px;
+  width: min(380px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  padding: 22px;
+  scrollbar-gutter: stable;
+}
+
+.panel-heading {
+  display: grid;
+  gap: 6px;
+}
+
+.panel-heading.compact {
+  gap: 4px;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 0;
+  font-size: 2rem;
+  line-height: 1.1;
+}
+
+h2 {
+  margin-bottom: 0;
+  font-size: 1.1rem;
+}
+
+.route-form {
+  display: grid;
+  gap: 14px;
+}
+
+.field-group {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.field-group select {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid rgba(141, 224, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(3, 9, 15, 0.78);
+  color: var(--text);
+  padding: 0 12px;
+}
+
+.camera-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.camera-actions button:last-child {
+  grid-column: 1 / -1;
+}
+
+.route-output {
+  display: grid;
+  gap: 10px;
+}
+
+.result-metric {
+  display: grid;
+  gap: 5px;
+  min-height: 68px;
+  border: 1px solid rgba(141, 224, 255, 0.13);
+  border-radius: 6px;
+  background: rgba(3, 10, 18, 0.62);
+  padding: 12px;
+}
+
+.result-metric span {
+  color: var(--soft);
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.result-metric strong {
+  color: var(--text);
+  font-size: 0.98rem;
+  line-height: 1.35;
+}
+
+.assumptions-panel {
+  align-self: flex-end;
+  width: min(420px, calc(100vw - 48px));
+  padding: 18px;
+}
+
+.assumption-list {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assumption-list li {
+  display: grid;
+  gap: 4px;
+}
+
+.assumption-list strong {
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.assumption-list span {
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.about-page {
+  overflow: auto;
+  background:
+    linear-gradient(135deg, rgba(88, 215, 255, 0.09), transparent 34%),
+    linear-gradient(225deg, rgba(246, 178, 74, 0.09), transparent 38%),
+    var(--bg);
+}
+
+.about-shell {
+  width: min(1040px, calc(100vw - 40px));
+  margin: 0 auto;
+  padding: 40px 0 64px;
+}
+
+.back-link {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.back-link:hover {
+  color: var(--accent-warm);
+}
+
+.about-hero {
+  display: grid;
+  gap: 16px;
+  max-width: 780px;
+  padding: 72px 0 44px;
+}
+
+.about-hero h1 {
+  font-size: 3rem;
+}
+
+.about-hero p {
+  color: var(--muted);
+  font-size: 1.08rem;
+  line-height: 1.7;
+}
+
+.about-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.about-grid article {
+  min-height: 220px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-strong);
+  padding: 22px;
+}
+
+.about-grid p {
+  color: var(--muted);
+  line-height: 1.65;
+}
+
+@media (max-width: 900px) {
+  body {
+    overflow: auto;
+  }
+
+  .app-shell {
+    min-height: 100vh;
+    height: auto;
+  }
+
+  .cesium-container {
+    position: fixed;
+  }
+
+  .interface-layer {
+    min-height: 100vh;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: 16px;
+  }
+
+  .route-panel,
+  .assumptions-panel {
+    width: 100%;
+  }
+
+  .about-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .about-hero h1 {
+    font-size: 2.35rem;
+  }
+}

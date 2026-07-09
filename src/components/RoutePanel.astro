@@ -1,0 +1,66 @@
+---
+import { SPACEPORTS } from "@/lib/orbital/spaceports";
+---
+
+<aside class="control-panel route-panel" aria-labelledby="navigation-panel-title">
+  <div class="panel-heading">
+    <p class="eyebrow">Cislunar Route Planner</p>
+    <h1 id="navigation-panel-title">Navigation Panel</h1>
+  </div>
+
+  <form class="route-form" aria-label="Route controls">
+    <label class="field-group" for="route-type">
+      <span>Route type</span>
+      <select id="route-type" name="routeType">
+        <option value="earth-to-orbit">Earth to Orbit</option>
+        <option value="earth-to-moon" selected>Earth to Moon</option>
+      </select>
+    </label>
+
+    <label class="field-group" for="launch-site">
+      <span>Launch site</span>
+      <select id="launch-site" name="launchSiteId">
+        {
+          SPACEPORTS.map((spaceport) => (
+            <option value={spaceport.id} selected={spaceport.id === "kennedy-space-center"}>
+              {spaceport.name}
+            </option>
+          ))
+        }
+      </select>
+    </label>
+
+    <label class="field-group" for="target">
+      <span>Target</span>
+      <select id="target" name="targetId">
+        <option value="low-earth-orbit">Low Earth Orbit</option>
+        <option value="moon" selected>Moon</option>
+      </select>
+    </label>
+  </form>
+
+  <div class="camera-actions" aria-label="Camera controls">
+    <button type="button" data-cesium-action="focus-earth">Focus Earth</button>
+    <button type="button" data-cesium-action="focus-moon">Focus Moon</button>
+    <button type="button" data-cesium-action="show-full-route">Show Full Route</button>
+  </div>
+
+  <section class="route-output" aria-label="Mock route output">
+    <div class="result-metric">
+      <span>Estimated travel time</span>
+      <strong id="estimated-travel-time">3-5 days</strong>
+    </div>
+    <div class="result-metric">
+      <span>Approximate delta-v category</span>
+      <strong id="delta-v-category">Very High</strong>
+    </div>
+    <div class="result-metric">
+      <span>Model type</span>
+      <strong id="model-type">Mock cislunar transfer arc</strong>
+    </div>
+    <div class="result-metric">
+      <span>Confidence / assumption level</span>
+      <strong id="assumption-level">Low-fidelity educational placeholder</strong>
+    </div>
+  </section>
+</aside>
