@@ -59,16 +59,20 @@ const EARTH_OVERVIEW_HIGH_RES_TEXTURE_URL = "/textures/earth-overview-5400.jpg";
 const EARTH_OVERVIEW_HIGH_RES_TEXTURE_MINIMUM_SIZE = 8_192;
 const EARTH_DETAIL_IMAGERY_FULL_ALTITUDE_METERS = 1_000_000;
 const EARTH_OVERVIEW_IMAGERY_FULL_ALTITUDE_METERS = 6_000_000;
-const EARTH_DETAIL_SCREEN_SPACE_ERROR = 1.35;
-const EARTH_OVERVIEW_SCREEN_SPACE_ERROR = 3.0;
+const EARTH_DETAIL_SCREEN_SPACE_ERROR = 2;
+const EARTH_OVERVIEW_SCREEN_SPACE_ERROR = 2.0;
 const IMAGERY_ALPHA_EPSILON = 0.01;
 const MOON_ROUTE_CONTROL_DISTANCE_RATIO = 0.42;
 const MOON_ROUTE_SIDE_OFFSET_RATIO = 0.18;
 const MOON_ROUTE_UP_OFFSET_RATIO = 0.12;
 const FULL_ROUTE_SIDEBAR_COMPENSATION_RATIO = 0.35;
 const PERFORMANCE_UPDATE_INTERVAL_MS = 500;
-const PERFORMANCE_SAMPLE_COUNT = 90;
+const PERFORMANCE_SAMPLE_COUNT = 240;
+const GPU_TIMER_SAMPLE_STRIDE = 4;
+const MAX_PENDING_GPU_QUERIES = 8;
+const MAX_FRAME_INTERVAL_SAMPLE_MS = 60_000;
 const MS_PER_SECOND = 1_000;
+const NANOSECONDS_PER_MILLISECOND = 1_000_000;
 const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
   "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer";
 
@@ -87,6 +91,49 @@ interface SceneContextInternals {
   context?: {
     _gl?: WebGLRenderingContext | WebGL2RenderingContext;
   };
+}
+
+interface DisjointTimerQueryWebGl2 {
+  GPU_DISJOINT_EXT: number;
+  TIME_ELAPSED_EXT: number;
+}
+
+interface GpuFrameTimer {
+  beginFrame: () => void;
+  collectSamples: () => number[];
+  endFrame: () => void;
+}
+
+interface PerformanceSamples {
+  cpuTimesMs: RollingSampleBuffer;
+  frameIntervalsMs: RollingSampleBuffer;
+  gpuTimesMs: RollingSampleBuffer;
+  gpuTimingSupported: boolean;
+}
+
+class RollingSampleBuffer {
+  private readonly samples: number[];
+  private count = 0;
+  private nextIndex = 0;
+
+  constructor(private readonly capacity: number) {
+    this.samples = new Array<number>(capacity);
+  }
+
+  push(value: number): void {
+    this.samples[this.nextIndex] = value;
+    this.nextIndex = (this.nextIndex + 1) % this.capacity;
+    this.count = Math.min(this.count + 1, this.capacity);
+  }
+
+  clear(): void {
+    this.count = 0;
+    this.nextIndex = 0;
+  }
+
+  values(): number[] {
+    return this.samples.slice(0, this.count);
+  }
 }
 
 type RegisterDetailImageryLayer = (layer: ImageryLayer) => void;
@@ -117,11 +164,14 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
     geocoder: false,
     homeButton: false,
     infoBox: true,
+    maximumRenderTimeChange: 1,
     navigationHelpButton: false,
+    requestRenderMode: true,
     sceneModePicker: false,
     selectionIndicator: true,
     shouldAnimate: true,
-    timeline: false
+    timeline: false,
+    msaaSamples: 1
   });
   const overviewLayer = createEarthOverviewLayer(viewer);
   viewer.imageryLayers.add(overviewLayer);
@@ -351,7 +401,7 @@ function configureRenderQuality(viewer: Viewer): void {
 function getResolutionScale(): number {
   const devicePixelRatio = window.devicePixelRatio || 1;
 
-  return Math.min(Math.max(devicePixelRatio, 1.25), 1.5);
+  return Math.min(Math.max(devicePixelRatio, 1.0), 1.25);
   // Resolution for the UI apparently
 }
 
@@ -401,19 +451,70 @@ function configureRealtimeLighting(viewer: Viewer): void {
 }
 
 function configurePerformanceMonitor(viewer: Viewer): void {
-  const frameSamples: number[] = [];
-  let lastFrameTimeMs = performance.now();
+  const frameIntervalsMs = new RollingSampleBuffer(PERFORMANCE_SAMPLE_COUNT);
+  const cpuTimesMs = new RollingSampleBuffer(PERFORMANCE_SAMPLE_COUNT);
+  const gpuTimesMs = new RollingSampleBuffer(PERFORMANCE_SAMPLE_COUNT);
+  const gpuTimer = createGpuFrameTimer(viewer);
+  const performancePopover = document.querySelector<HTMLDetailsElement>(".performance-popover");
+  let monitoringEnabled = performancePopover?.open ?? true;
+  let cpuFrameStartTimeMs: number | null = null;
+  let lastFrameCompletionTimeMs: number | null = null;
   let lastUpdateTimeMs = 0;
 
-  viewer.scene.postRender.addEventListener(() => {
-    const nowMs = performance.now();
-    const frameTimeMs = nowMs - lastFrameTimeMs;
-    lastFrameTimeMs = nowMs;
+  performancePopover?.addEventListener("toggle", () => {
+    monitoringEnabled = performancePopover.open;
+    if (!monitoringEnabled) {
+      return;
+    }
 
-    if (frameTimeMs > 0 && frameTimeMs < MS_PER_SECOND) {
-      frameSamples.push(frameTimeMs);
-      if (frameSamples.length > PERFORMANCE_SAMPLE_COUNT) {
-        frameSamples.shift();
+    frameIntervalsMs.clear();
+    cpuTimesMs.clear();
+    gpuTimesMs.clear();
+    cpuFrameStartTimeMs = null;
+    lastFrameCompletionTimeMs = null;
+    lastUpdateTimeMs = 0;
+    viewer.scene.requestRender();
+  });
+
+  viewer.scene.preUpdate.addEventListener(() => {
+    if (monitoringEnabled) {
+      cpuFrameStartTimeMs = performance.now();
+    }
+  });
+
+  viewer.scene.preRender.addEventListener(() => {
+    if (monitoringEnabled) {
+      gpuTimer?.beginFrame();
+    }
+  });
+
+  viewer.scene.postRender.addEventListener(() => {
+    if (!monitoringEnabled) {
+      return;
+    }
+
+    const nowMs = performance.now();
+    gpuTimer?.endFrame();
+
+    if (cpuFrameStartTimeMs !== null) {
+      const cpuTimeMs = nowMs - cpuFrameStartTimeMs;
+      if (isValidPerformanceSample(cpuTimeMs)) {
+        cpuTimesMs.push(cpuTimeMs);
+      }
+    }
+    cpuFrameStartTimeMs = null;
+
+    if (lastFrameCompletionTimeMs !== null) {
+      const frameIntervalMs = nowMs - lastFrameCompletionTimeMs;
+      if (isValidPerformanceSample(frameIntervalMs, MAX_FRAME_INTERVAL_SAMPLE_MS)) {
+        frameIntervalsMs.push(frameIntervalMs);
+      }
+    }
+    lastFrameCompletionTimeMs = nowMs;
+
+    for (const gpuTimeMs of gpuTimer?.collectSamples() ?? []) {
+      if (isValidPerformanceSample(gpuTimeMs)) {
+        gpuTimesMs.push(gpuTimeMs);
       }
     }
 
@@ -422,18 +523,131 @@ function configurePerformanceMonitor(viewer: Viewer): void {
     }
 
     lastUpdateTimeMs = nowMs;
-    updatePerformancePanel(viewer, frameSamples);
+    updatePerformancePanel(viewer, {
+      cpuTimesMs,
+      frameIntervalsMs,
+      gpuTimesMs,
+      gpuTimingSupported: gpuTimer !== null
+    });
   });
 }
 
-function updatePerformancePanel(viewer: Viewer, frameSamples: number[]): void {
-  const averageFrameTimeMs = getAverage(frameSamples);
-  const fps = averageFrameTimeMs > 0 ? MS_PER_SECOND / averageFrameTimeMs : 0;
+function createGpuFrameTimer(viewer: Viewer): GpuFrameTimer | null {
+  const sceneInternals = viewer.scene as unknown as SceneContextInternals;
+  const gl = sceneInternals.context?._gl;
+
+  if (
+    !gl ||
+    typeof WebGL2RenderingContext === "undefined" ||
+    !(gl instanceof WebGL2RenderingContext)
+  ) {
+    return null;
+  }
+
+  const extension = gl.getExtension(
+    "EXT_disjoint_timer_query_webgl2"
+  ) as DisjointTimerQueryWebGl2 | null;
+  if (!extension) {
+    return null;
+  }
+
+  const pendingQueries: WebGLQuery[] = [];
+  let activeQuery: WebGLQuery | null = null;
+  let frameIndex = 0;
+
+  return {
+    beginFrame: () => {
+      const shouldSample = frameIndex % GPU_TIMER_SAMPLE_STRIDE === 0;
+      frameIndex += 1;
+
+      if (
+        !shouldSample ||
+        activeQuery ||
+        pendingQueries.length >= MAX_PENDING_GPU_QUERIES ||
+        gl.isContextLost() ||
+        gl.getQuery(extension.TIME_ELAPSED_EXT, gl.CURRENT_QUERY)
+      ) {
+        return;
+      }
+
+      const query = gl.createQuery();
+      if (!query) {
+        return;
+      }
+
+      try {
+        gl.beginQuery(extension.TIME_ELAPSED_EXT, query);
+        activeQuery = query;
+      } catch {
+        gl.deleteQuery(query);
+      }
+    },
+    endFrame: () => {
+      if (!activeQuery) {
+        return;
+      }
+
+      try {
+        gl.endQuery(extension.TIME_ELAPSED_EXT);
+        pendingQueries.push(activeQuery);
+      } catch {
+        gl.deleteQuery(activeQuery);
+      } finally {
+        activeQuery = null;
+      }
+    },
+    collectSamples: () => {
+      const samples: number[] = [];
+      if (gl.isContextLost()) {
+        return samples;
+      }
+
+      const resultsAreDisjoint = Boolean(gl.getParameter(extension.GPU_DISJOINT_EXT));
+      while (pendingQueries.length > 0) {
+        const query = pendingQueries[0];
+        const resultIsAvailable = Boolean(
+          gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)
+        );
+
+        if (!resultsAreDisjoint && !resultIsAvailable) {
+          break;
+        }
+
+        pendingQueries.shift();
+        if (!resultsAreDisjoint) {
+          const elapsedNanoseconds = Number(gl.getQueryParameter(query, gl.QUERY_RESULT));
+          samples.push(elapsedNanoseconds / NANOSECONDS_PER_MILLISECOND);
+        }
+        gl.deleteQuery(query);
+      }
+
+      return samples;
+    }
+  };
+}
+
+function isValidPerformanceSample(value: number, maximumValue = MS_PER_SECOND): boolean {
+  return Number.isFinite(value) && value > 0 && value < maximumValue;
+}
+
+function updatePerformancePanel(viewer: Viewer, samples: PerformanceSamples): void {
+  const frameIntervalsMs = samples.frameIntervalsMs.values();
+  const cpuTimesMs = samples.cpuTimesMs.values();
+  const gpuTimesMs = samples.gpuTimesMs.values();
+  const averageFrameIntervalMs = getAverage(frameIntervalsMs);
+  const fps = averageFrameIntervalMs > 0 ? MS_PER_SECOND / averageFrameIntervalMs : 0;
   const drawCommands = getDrawCommandCount(viewer);
   const cameraAltitudeMeters = getCameraAltitudeMeters(viewer);
 
   setText("perf-fps", fps > 0 ? fps.toFixed(0) : "--");
-  setText("perf-frame-time", averageFrameTimeMs > 0 ? `${averageFrameTimeMs.toFixed(1)} ms` : "--");
+  setText("perf-frame-interval", formatMilliseconds(averageFrameIntervalMs));
+  setText("perf-frame-interval-p95", formatMilliseconds(getPercentile(frameIntervalsMs, 0.95)));
+  setText("perf-frame-interval-p99", formatMilliseconds(getPercentile(frameIntervalsMs, 0.99)));
+  setText("perf-cpu-time", formatMilliseconds(getAverage(cpuTimesMs)));
+  setText(
+    "perf-gpu-time",
+    samples.gpuTimingSupported ? formatMilliseconds(getAverage(gpuTimesMs)) : "Unavailable"
+  );
   setText("perf-draw-commands", drawCommands === null ? "--" : drawCommands.toString());
   setText(
     "perf-canvas-resolution",
@@ -450,6 +664,21 @@ function getAverage(values: number[]): number {
   }
 
   return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function getPercentile(values: number[], percentile: number): number {
+  if (values.length === 0) {
+    return 0;
+  }
+
+  const sortedValues = [...values].sort((a, b) => a - b);
+  const index = Math.min(Math.ceil(percentile * sortedValues.length) - 1, sortedValues.length - 1);
+
+  return sortedValues[Math.max(index, 0)];
+}
+
+function formatMilliseconds(value: number): string {
+  return value > 0 ? `${value.toFixed(1)} ms` : "--";
 }
 
 function getDrawCommandCount(viewer: Viewer): number | null {
@@ -667,6 +896,7 @@ function focusEarth(viewer: Viewer): void {
     },
     duration: 1.2
   });
+  viewer.scene.requestRender();
 }
 
 function focusMoon(viewer: Viewer): void {
@@ -676,6 +906,7 @@ function focusMoon(viewer: Viewer): void {
     duration: 1.4,
     offset: new HeadingPitchRange(0, CesiumMath.toRadians(-20), MOON_RADIUS_METERS * 7)
   });
+  viewer.scene.requestRender();
 }
 
 function showFullRoute(viewer: Viewer): void {
@@ -769,6 +1000,7 @@ function flyToRouteOverview(
     },
     duration: 1.5
   });
+  viewer.scene.requestRender();
 }
 
 function vectorToCartesian(position: Vector3Meters): Cartesian3 {

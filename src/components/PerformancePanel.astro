@@ -19,8 +19,24 @@
         <dd id="perf-fps">--</dd>
       </div>
       <div>
-        <dt>Frame time</dt>
-        <dd id="perf-frame-time">--</dd>
+        <dt title="Average time between completed frames, including display scheduling">Frame interval</dt>
+        <dd id="perf-frame-interval">--</dd>
+      </div>
+      <div>
+        <dt title="95% of recent frame intervals are at or below this value">Interval p95</dt>
+        <dd id="perf-frame-interval-p95">--</dd>
+      </div>
+      <div>
+        <dt title="99% of recent frame intervals are at or below this value">Interval p99</dt>
+        <dd id="perf-frame-interval-p99">--</dd>
+      </div>
+      <div>
+        <dt title="Average CPU-side time spent updating Cesium and submitting a frame">CPU time</dt>
+        <dd id="perf-cpu-time">--</dd>
+      </div>
+      <div>
+        <dt title="Average GPU execution time when WebGL timer queries are available">GPU time</dt>
+        <dd id="perf-gpu-time">--</dd>
       </div>
       <div>
         <dt>Draw commands</dt>
