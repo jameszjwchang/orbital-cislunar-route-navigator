@@ -5,6 +5,7 @@ import { viteStaticCopy } from "vite-plugin-static-copy";
 const cesiumBuildPath = "node_modules/cesium/Build/Cesium";
 
 export default defineConfig({
+  site: 'https://jameszjwchang.github.io/orbital-cislunar-route-navigator/',
   vite: {
     define: {
       CESIUM_BASE_URL: JSON.stringify("/cesium")
