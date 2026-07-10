@@ -54,8 +54,9 @@ const EARTH_FOCUS_MAX_ALTITUDE_METERS = 500_000_000;
 
 const CISLUNAR_MAX_ZOOM_DISTANCE_METERS = AVERAGE_EARTH_MOON_DISTANCE_METERS * 2.4;
 const HIGH_RES_IMAGERY_TIMEOUT_MS = 5_000;
-const EARTH_OVERVIEW_TEXTURE_URL = "/textures/earth-overview.jpg";
-const EARTH_OVERVIEW_HIGH_RES_TEXTURE_URL = "/textures/earth-overview-5400.jpg";
+const assetBaseUrl = import.meta.env.BASE_URL.replace(/\/$/, "");
+const EARTH_OVERVIEW_TEXTURE_URL = `${assetBaseUrl}/textures/earth-overview.jpg`;
+const EARTH_OVERVIEW_HIGH_RES_TEXTURE_URL = `${assetBaseUrl}/textures/earth-overview-5400.jpg`;
 const EARTH_OVERVIEW_HIGH_RES_TEXTURE_MINIMUM_SIZE = 8_192;
 const EARTH_DETAIL_IMAGERY_FULL_ALTITUDE_METERS = 1_000_000;
 const EARTH_OVERVIEW_IMAGERY_FULL_ALTITUDE_METERS = 6_000_000;
