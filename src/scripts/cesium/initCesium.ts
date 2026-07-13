@@ -20,6 +20,7 @@ import {
   LabelStyle,
   Matrix3,
   Math as CesiumMath,
+  PolylineDashMaterialProperty,
   Simon1994PlanetaryPositions,
   SingleTileImageryProvider,
   SunLight,
@@ -36,13 +37,24 @@ import {
 import { SPACEPORTS, getSpaceportById } from "@/lib/orbital/spaceports";
 import {
   getDefaultTargetForRouteType,
-  getMockRoute,
+  getRoute,
   isRouteType,
   isTargetId
-} from "@/lib/orbital/mockRoute";
-import type { LaunchSite, RouteResult, RouteType, TargetId, Vector3Meters } from "@/lib/orbital/types";
+} from "@/lib/orbital/routePlanner";
+import type {
+  LaunchSite,
+  RouteResult,
+  RouteType,
+  StateVector,
+  TargetId,
+  TrajectoryPoint,
+  Vector3Meters
+} from "@/lib/orbital/types";
 
-const ROUTE_ENTITY_ID = "active-placeholder-route";
+const ROUTE_ENTITY_PREFIX = "active-route-leg-";
+const TARGET_ORBIT_ENTITY_ID = "active-target-orbit";
+const TARGET_ENTITY_ID = "active-target";
+const ISS_REFRESH_INTERVAL_MS = 30_000;
 const EARTH_FOCUS_LONGITUDE_DEG = -60;
 const EARTH_FOCUS_LATITUDE_DEG = 18;
 const EARTH_FOCUS_ALTITUDE_METERS = 24_000_000;
@@ -76,6 +88,9 @@ const MS_PER_SECOND = 1_000;
 const NANOSECONDS_PER_MILLISECOND = 1_000_000;
 const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
   "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer";
+
+let activeRoute: RouteResult | null = null;
+let routeRefreshSequence = 0;
 
 interface FrustumCommandStats {
   indices?: number[];
@@ -201,7 +216,12 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
 
   wireInterfaceControls(viewer, launchMarkers);
 
-  refreshRoute(viewer);
+  void refreshRoute(viewer);
+  window.setInterval(() => {
+    if (readTargetId() === "iss") {
+      void refreshRoute(viewer);
+    }
+  }, ISS_REFRESH_INTERVAL_MS);
   focusEarth(viewer);
 }
 
@@ -792,16 +812,16 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
       targetSelect.value = getDefaultTargetForRouteType(routeType);
     }
 
-    refreshRoute(viewer);
+    void refreshRoute(viewer);
   });
 
   launchSiteSelect?.addEventListener("change", () => {
     setSelectedMarker(launchMarkers, getSelectedLaunchSite().id);
-    refreshRoute(viewer);
+    void refreshRoute(viewer);
   });
 
   targetSelect?.addEventListener("change", () => {
-    refreshRoute(viewer);
+    void refreshRoute(viewer);
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-cesium-action]").forEach((button) => {
@@ -823,45 +843,152 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
   });
 }
 
-function refreshRoute(viewer: Viewer): void {
-  const route = getMockRoute({
-    routeType: readRouteType(),
-    launchSiteId: getSelectedLaunchSite().id,
-    targetId: readTargetId()
-  });
+async function refreshRoute(viewer: Viewer): Promise<void> {
+  const refreshSequence = ++routeRefreshSequence;
+  setText("route-status", "Updating orbital state and calculating route...");
 
-  updateRouteOutput(route);
-  drawRoute(viewer, route);
+  try {
+    const route = await getRoute({
+      routeType: readRouteType(),
+      launchSiteId: getSelectedLaunchSite().id,
+      targetId: readTargetId(),
+      departureTimeIso: new Date().toISOString()
+    });
+
+    if (refreshSequence !== routeRefreshSequence) {
+      return;
+    }
+
+    activeRoute = route;
+    updateRouteOutput(route);
+    drawRoute(viewer, route);
+  } catch (error) {
+    console.error("Unable to calculate route.", error);
+    setText(
+      "route-status",
+      error instanceof Error ? `Route unavailable: ${error.message}` : "Route unavailable"
+    );
+  }
 }
 
 function drawRoute(viewer: Viewer, route: RouteResult): void {
-  const existingRoute = viewer.entities.getById(ROUTE_ENTITY_ID);
-  if (existingRoute) {
-    viewer.entities.remove(existingRoute);
+  removeRouteEntities(viewer);
+
+  route.legs.forEach((leg, index) => {
+    const positions = getLegPositions(viewer, route, leg.trajectory);
+
+    if (positions.length < 2) {
+      return;
+    }
+
+    viewer.entities.add({
+      id: `${ROUTE_ENTITY_PREFIX}${index}`,
+      name: leg.name,
+      description: `${leg.model.name}. ${leg.assumptions.map((item) => item.consequence).join(" ")}`,
+      polyline: {
+        positions,
+        width: 4,
+        material:
+          route.routeType === "earth-to-moon"
+            ? Color.fromCssColorString("#9ffcff").withAlpha(0.9)
+            : Color.fromCssColorString("#f6b24a").withAlpha(0.94)
+      }
+    });
+  });
+
+  if (route.targetTrajectory.length > 1) {
+    viewer.entities.add({
+      id: TARGET_ORBIT_ENTITY_ID,
+      name: `${route.targetName} propagated orbit`,
+      polyline: {
+        positions: route.targetTrajectory.map(statePositionToFixedCartesian),
+        width: 2,
+        material: new PolylineDashMaterialProperty({
+          color: Color.fromCssColorString("#58d7ff").withAlpha(0.86),
+          dashLength: 18
+        })
+      }
+    });
   }
 
-  const positions = getRoutePositions(viewer, route);
-  const color =
-    route.routeType === "earth-to-moon"
-      ? Color.fromCssColorString("#9ffcff")
-      : Color.fromCssColorString("#f6b24a");
+  if (route.targetSnapshot) {
+    const snapshot = route.targetSnapshot;
+    viewer.entities.add({
+      id: TARGET_ENTITY_ID,
+      name: snapshot.name,
+      description: `${snapshot.dataSource}. State epoch: ${snapshot.state.timestampIso}.`,
+      position: statePositionToFixedCartesian(snapshot.state),
+      point: {
+        color: Color.fromCssColorString("#58d7ff"),
+        outlineColor: Color.WHITE,
+        outlineWidth: 2,
+        pixelSize: 11
+      },
+      label: {
+        text: "ISS now",
+        fillColor: Color.WHITE,
+        font: "13px system-ui, sans-serif",
+        outlineColor: Color.BLACK,
+        outlineWidth: 3,
+        pixelOffset: new Cartesian2(0, -18),
+        style: LabelStyle.FILL_AND_OUTLINE,
+        verticalOrigin: VerticalOrigin.BOTTOM
+      }
+    });
+  }
 
-  viewer.entities.add({
-    id: ROUTE_ENTITY_ID,
-    name: route.targetName,
-    polyline: {
-      positions,
-      width: 4,
-      material: color.withAlpha(0.9)
-    }
-  });
+  viewer.scene.requestRender();
 }
 
 function updateRouteOutput(route: RouteResult): void {
-  setText("estimated-travel-time", route.estimatedTravelTime);
-  setText("delta-v-category", route.deltaVCategory);
-  setText("model-type", route.modelType);
-  setText("assumption-level", route.assumptionLevel);
+  const target = route.targetSnapshot;
+
+  setText(
+    "route-status",
+    target ? "Current ISS state and calculated parking-orbit transfer" : "Conceptual Moon route"
+  );
+  setText("departure-time", formatDateTime(route.departureTimeIso));
+  setText("estimated-travel-time", formatDuration(route.metrics.durationSeconds));
+  setText(
+    "delta-v",
+    route.metrics.deltaVMetersPerSecond === null
+      ? "Unavailable for this model"
+      : `${route.metrics.deltaVMetersPerSecond.toFixed(1)} m/s`
+  );
+  setText("route-distance", formatDistance(route.metrics.distanceMeters));
+  setText(
+    "target-altitude",
+    target ? `${(target.altitudeMeters / 1_000).toFixed(1)} km` : "Unavailable"
+  );
+  setText(
+    "target-speed",
+    target ? `${(target.speedMetersPerSecond / 1_000).toFixed(3)} km/s` : "Unavailable"
+  );
+  setText(
+    "target-data-age",
+    target
+      ? `${formatDateTime(target.dataEpochIso)} (${formatDataAge(target.dataAgeSeconds)} old)`
+      : "Unavailable"
+  );
+  setText("model-type", route.legs[0]?.model.name ?? "Unavailable");
+  setText(
+    "assumption-level",
+    route.targetId === "iss"
+      ? "Analytical orbit-to-orbit estimate; ascent and docking excluded"
+      : "Conceptual visualization only"
+  );
+}
+
+function removeRouteEntities(viewer: Viewer): void {
+  for (const entity of [...viewer.entities.values]) {
+    if (
+      entity.id.startsWith(ROUTE_ENTITY_PREFIX) ||
+      entity.id === TARGET_ORBIT_ENTITY_ID ||
+      entity.id === TARGET_ENTITY_ID
+    ) {
+      viewer.entities.remove(entity);
+    }
+  }
 }
 
 function setSelectedMarker(markers: Map<string, Entity>, selectedSiteId: string): void {
@@ -913,27 +1040,41 @@ function focusMoon(viewer: Viewer): void {
 function showFullRoute(viewer: Viewer): void {
   applyCislunarZoomLimits(viewer);
 
-  const route = getMockRoute({
-    routeType: readRouteType(),
-    launchSiteId: getSelectedLaunchSite().id,
-    targetId: readTargetId()
-  });
+  const route = activeRoute;
+  if (!route) {
+    return;
+  }
   const routePositions = getRoutePositions(viewer, route);
+  if (routePositions.length < 2) {
+    return;
+  }
   const boundingSphere = BoundingSphere.fromPoints(routePositions);
 
   flyToRouteOverview(viewer, routePositions, boundingSphere);
 }
 
 function getRoutePositions(viewer: Viewer, route: RouteResult): Cartesian3[] {
-  if (route.routeType !== "earth-to-moon") {
-    return route.trajectory.map((point) => vectorToCartesian(point.positionMeters));
-  }
-
-  return getMoonRoutePositions(viewer, route);
+  return route.legs.flatMap((leg) => getLegPositions(viewer, route, leg.trajectory));
 }
 
-function getMoonRoutePositions(viewer: Viewer, route: RouteResult): Cartesian3[] {
-  const start = vectorToCartesian(route.trajectory[0].positionMeters);
+function getLegPositions(
+  viewer: Viewer,
+  route: RouteResult,
+  trajectory: TrajectoryPoint[]
+): Cartesian3[] {
+  if (route.routeType !== "earth-to-moon") {
+    return trajectory.map(statePositionToFixedCartesian);
+  }
+
+  return getMoonRoutePositions(viewer, trajectory);
+}
+
+function getMoonRoutePositions(viewer: Viewer, trajectory: TrajectoryPoint[]): Cartesian3[] {
+  if (trajectory.length === 0) {
+    return [];
+  }
+
+  const start = vectorToCartesian(trajectory[0].positionMeters);
   const moonPosition = getMoonPositionFixed(viewer);
   const moonDistance = Cartesian3.magnitude(moonPosition);
   const moonAxis = normalizeCartesian(moonPosition);
@@ -947,8 +1088,8 @@ function getMoonRoutePositions(viewer: Viewer, route: RouteResult): Cartesian3[]
     )
   );
 
-  return route.trajectory.map((_, index) => {
-    const t = route.trajectory.length === 1 ? 1 : index / (route.trajectory.length - 1);
+  return trajectory.map((_, index) => {
+    const t = trajectory.length === 1 ? 1 : index / (trajectory.length - 1);
 
     return quadraticBezierCartesian(start, control, moonPosition, t);
   });
@@ -1006,6 +1147,21 @@ function flyToRouteOverview(
 
 function vectorToCartesian(position: Vector3Meters): Cartesian3 {
   return Cartesian3.fromElements(position.x, position.y, position.z);
+}
+
+function statePositionToFixedCartesian(state: StateVector): Cartesian3 {
+  const position = vectorToCartesian(state.positionMeters);
+
+  if (state.referenceFrame !== "TEME") {
+    return position;
+  }
+
+  const transform = Transforms.computeTemeToPseudoFixedMatrix(
+    JulianDate.fromIso8601(state.timestampIso),
+    new Matrix3()
+  );
+
+  return Matrix3.multiplyByVector(transform, position, new Cartesian3());
 }
 
 function getPerpendicularAxis(axis: Cartesian3): Cartesian3 {
@@ -1079,6 +1235,31 @@ function formatDistance(distanceMeters: number): string {
   }
 
   return `${(distanceMeters / 1_000).toFixed(0)} km`;
+}
+
+function formatDuration(durationSeconds: number): string {
+  if (!Number.isFinite(durationSeconds) || durationSeconds < 0) {
+    return "Unavailable";
+  }
+
+  const minutes = Math.floor(durationSeconds / 60);
+  const seconds = Math.round(durationSeconds % 60);
+
+  return `${minutes} min ${seconds.toString().padStart(2, "0")} s`;
+}
+
+function formatDateTime(value: string): string {
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime()) ? "Unavailable" : date.toISOString().replace(".000Z", "Z");
+}
+
+function formatDataAge(ageSeconds: number): string {
+  if (ageSeconds < 3_600) {
+    return `${Math.max(Math.round(ageSeconds / 60), 0)} min`;
+  }
+
+  return `${(ageSeconds / 3_600).toFixed(1)} h`;
 }
 
 function getSelectedLaunchSite(): LaunchSite {

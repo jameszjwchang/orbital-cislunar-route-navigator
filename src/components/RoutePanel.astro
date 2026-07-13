@@ -12,8 +12,8 @@ import { SPACEPORTS } from "@/lib/orbital/spaceports";
     <label class="field-group" for="route-type">
       <span>Route type</span>
       <select id="route-type" name="routeType">
-        <option value="earth-to-orbit">Earth to Orbit</option>
-        <option value="earth-to-moon" selected>Earth to Moon</option>
+        <option value="earth-to-orbit" selected>Earth to Orbit</option>
+        <option value="earth-to-moon">Earth to Moon</option>
       </select>
     </label>
 
@@ -33,8 +33,8 @@ import { SPACEPORTS } from "@/lib/orbital/spaceports";
     <label class="field-group" for="target">
       <span>Target</span>
       <select id="target" name="targetId">
-        <option value="low-earth-orbit">Low Earth Orbit</option>
-        <option value="moon" selected>Moon</option>
+        <option value="iss" selected>International Space Station</option>
+        <option value="moon">Moon</option>
       </select>
     </label>
   </form>
@@ -45,22 +45,46 @@ import { SPACEPORTS } from "@/lib/orbital/spaceports";
     <button type="button" data-cesium-action="show-full-route">Show Full Route</button>
   </div>
 
-  <section class="route-output" aria-label="Mock route output">
+  <section class="route-output" aria-label="Calculated route output" aria-live="polite">
     <div class="result-metric">
-      <span>Estimated travel time</span>
-      <strong id="estimated-travel-time">3-5 days</strong>
+      <span>Route status</span>
+      <strong id="route-status">Loading current ISS orbital data...</strong>
     </div>
     <div class="result-metric">
-      <span>Approximate delta-v category</span>
-      <strong id="delta-v-category">Very High</strong>
+      <span>Departure time</span>
+      <strong id="departure-time">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>Transfer time</span>
+      <strong id="estimated-travel-time">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>Calculated transfer delta-v</span>
+      <strong id="delta-v">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>Calculated path length</span>
+      <strong id="route-distance">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>ISS altitude now</span>
+      <strong id="target-altitude">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>ISS inertial speed now</span>
+      <strong id="target-speed">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>ISS orbital-data epoch</span>
+      <strong id="target-data-age">--</strong>
     </div>
     <div class="result-metric">
       <span>Model type</span>
-      <strong id="model-type">Mock cislunar transfer arc</strong>
+      <strong id="model-type">--</strong>
     </div>
     <div class="result-metric">
-      <span>Confidence / assumption level</span>
-      <strong id="assumption-level">Low-fidelity educational placeholder</strong>
+      <span>Model boundary</span>
+      <strong id="assumption-level">Atmospheric ascent and docking are excluded</strong>
     </div>
   </section>
 </aside>

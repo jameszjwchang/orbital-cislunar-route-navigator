@@ -3,22 +3,29 @@ import type { Assumption } from "@/lib/orbital/types";
 
 const assumptions: Assumption[] = [
   {
-    title: "Educational visualization",
-    detail: "This is an educational visualization for exploring space-navigation concepts."
-  },
-  {
-    title: "No ascent simulation",
-    detail: "It does not simulate real rocket ascent, staging, guidance, or propulsion."
-  },
-  {
-    title: "Ignored operational constraints",
+    title: "Current ISS tracking",
     detail:
-      "It ignores atmosphere, weather, thrust profile, n-body perturbations, launch vehicle constraints, and real mission safety constraints."
+      "The ISS position and velocity use a recently published CelesTrak OMM record propagated to the route departure time with SGP4."
   },
   {
-    title: "Future physics path",
+    title: "Route starts in parking orbit",
     detail:
-      "Future versions may use Hohmann transfers, patched conics, Lambert solving, and JPL Horizons ephemeris data."
+      "The calculated ISS route starts in an idealized 200 km circular orbit. The selected launch site is context only until an ascent and launch-window model is added."
+  },
+  {
+    title: "Analytical transfer",
+    detail:
+      "The orange path is a two-body, coplanar Hohmann-style transfer designed to meet the propagated ISS position. It uses impulsive burns and central Earth gravity."
+  },
+  {
+    title: "Not an operational rendezvous",
+    detail:
+      "The model omits atmosphere, launch windows, finite thrust, perturbations, navigation uncertainty, collision avoidance, proximity operations, and docking."
+  },
+  {
+    title: "Moon route is still a mock",
+    detail:
+      "Only the ISS route has a physics-backed trajectory in this milestone. The Earth-to-Moon option remains a clearly labeled conceptual visualization."
   }
 ];
 ---

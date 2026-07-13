@@ -5,6 +5,7 @@ import {
 import { getSpaceportById } from "./spaceports";
 import type {
   LaunchSite,
+  ModelAssumption,
   RouteRequest,
   RouteResult,
   RouteType,
@@ -12,86 +13,54 @@ import type {
   TrajectoryPoint,
   Vector3Meters
 } from "./types";
+import { add, scale, sumPathLength } from "./vectors";
 
-const LOW_EARTH_ORBIT_ALTITUDE_METERS = 400_000;
 const MOON_TRANSFER_SECONDS = 3.5 * 24 * 60 * 60;
-const ORBIT_INSERTION_SECONDS = 10 * 60;
+const MOON_SAMPLE_COUNT = 9;
 
-export const DEFAULT_ROUTE_REQUEST: RouteRequest = {
-  routeType: "earth-to-moon",
-  launchSiteId: "kennedy-space-center",
-  targetId: "moon"
-};
+const moonAssumptions: ModelAssumption[] = [
+  {
+    id: "mock-moon-path",
+    title: "Moon route remains conceptual",
+    detail: "The Earth-to-Moon path is still a quadratic visualization curve.",
+    consequence: "Do not interpret its shape, velocity, distance, or timing as a flight solution."
+  },
+  {
+    id: "fixed-average-moon",
+    title: "Average Moon distance",
+    detail: "The mock endpoint uses the average Earth-Moon distance rather than a lunar ephemeris.",
+    consequence: "The displayed Moon route is not tied to a real departure date or lunar position."
+  }
+];
 
 export function isRouteType(value: string | null): value is RouteType {
   return value === "earth-to-orbit" || value === "earth-to-moon";
 }
 
 export function isTargetId(value: string | null): value is TargetId {
-  return value === "low-earth-orbit" || value === "moon";
+  return value === "iss" || value === "moon";
 }
 
 export function getDefaultTargetForRouteType(routeType: RouteType): TargetId {
-  return routeType === "earth-to-orbit" ? "low-earth-orbit" : "moon";
+  return routeType === "earth-to-orbit" ? "iss" : "moon";
 }
 
-export function getMockRoute(request: Partial<RouteRequest> = {}): RouteResult {
-  const routeType = request.routeType ?? DEFAULT_ROUTE_REQUEST.routeType;
-  const targetId = request.targetId ?? getDefaultTargetForRouteType(routeType);
-  const launchSiteId = request.launchSiteId ?? DEFAULT_ROUTE_REQUEST.launchSiteId;
-  const launchSite = getSpaceportById(launchSiteId);
-
-  if (routeType === "earth-to-orbit") {
-    return buildEarthToOrbitRoute(launchSite, targetId);
-  }
-
-  return buildEarthToMoonRoute(launchSite, targetId);
-}
-
-function buildEarthToOrbitRoute(
-  launchSite: LaunchSite,
-  requestedTargetId: TargetId
-): RouteResult {
-  const surface = geodeticToCartesian(launchSite.latitudeDeg, launchSite.longitudeDeg, 0);
-  const radial = normalize(surface);
-  const east = normalize({
-    x: -Math.sin(degToRad(launchSite.longitudeDeg)),
-    y: Math.cos(degToRad(launchSite.longitudeDeg)),
-    z: 0
-  });
-
-  const trajectory = Array.from({ length: 7 }, (_, index): TrajectoryPoint => {
-    const t = index / 6;
-    const altitude = LOW_EARTH_ORBIT_ALTITUDE_METERS * smoothStep(t);
-    const downrange = 1_600_000 * t;
-    const position = add(scale(radial, EARTH_RADIUS_METERS + altitude), scale(east, downrange));
-
-    return {
-      label: index === 0 ? "Launch" : index === 6 ? "LEO placeholder" : "Ascent arc",
-      elapsedSeconds: Math.round(ORBIT_INSERTION_SECONDS * t),
-      positionMeters: position
-    };
-  });
-
-  return {
-    id: `mock-${launchSite.id}-orbit`,
-    routeType: "earth-to-orbit",
-    launchSiteId: launchSite.id,
-    targetId: requestedTargetId === "moon" ? "low-earth-orbit" : requestedTargetId,
-    targetName: "Low Earth Orbit",
-    estimatedTravelTime: "8-12 minutes",
-    deltaVCategory: "High",
-    modelType: "Mock ascent arc, not a launch simulation",
-    assumptionLevel: "Conceptual visualization only",
-    trajectory,
-    generatedAtIso: new Date().toISOString()
-  };
+export function getMockRoute(request: RouteRequest): RouteResult {
+  return buildEarthToMoonRoute(
+    getSpaceportById(request.launchSiteId),
+    {
+      ...request,
+      routeType: "earth-to-moon",
+      targetId: "moon"
+    }
+  );
 }
 
 function buildEarthToMoonRoute(
   launchSite: LaunchSite,
-  requestedTargetId: TargetId
+  request: RouteRequest
 ): RouteResult {
+  const departure = new Date(request.departureTimeIso);
   const start = geodeticToCartesian(launchSite.latitudeDeg, launchSite.longitudeDeg, 0);
   const moon = { x: AVERAGE_EARTH_MOON_DISTANCE_METERS, y: 0, z: 0 };
   const control = {
@@ -99,28 +68,71 @@ function buildEarthToMoonRoute(
     y: AVERAGE_EARTH_MOON_DISTANCE_METERS * 0.18,
     z: AVERAGE_EARTH_MOON_DISTANCE_METERS * 0.12
   };
+  const trajectory = Array.from(
+    { length: MOON_SAMPLE_COUNT },
+    (_, index): TrajectoryPoint => {
+      const t = index / (MOON_SAMPLE_COUNT - 1);
+      const elapsedSeconds = MOON_TRANSFER_SECONDS * t;
 
-  const trajectory = Array.from({ length: 9 }, (_, index): TrajectoryPoint => {
-    const t = index / 8;
-
-    return {
-      label: index === 0 ? "Launch" : index === 8 ? "Moon intercept placeholder" : "Transfer arc",
-      elapsedSeconds: Math.round(MOON_TRANSFER_SECONDS * t),
-      positionMeters: quadraticBezier(start, control, moon, t)
-    };
-  });
+      return {
+        label:
+          index === 0
+            ? "Launch-site placeholder"
+            : index === MOON_SAMPLE_COUNT - 1
+              ? "Moon intercept placeholder"
+              : "Conceptual transfer arc",
+        elapsedSeconds,
+        timestampIso: new Date(departure.getTime() + elapsedSeconds * 1_000).toISOString(),
+        referenceFrame: "ITRF",
+        positionMeters: quadraticBezier(start, control, moon, t),
+        velocityMetersPerSecond: quadraticBezierVelocity(
+          start,
+          control,
+          moon,
+          t,
+          MOON_TRANSFER_SECONDS
+        ),
+        massKilograms: null,
+        properAccelerationMetersPerSecondSquared: null
+      };
+    }
+  );
+  const distanceMeters = sumPathLength(trajectory.map((point) => point.positionMeters));
+  const metrics = {
+    durationSeconds: MOON_TRANSFER_SECONDS,
+    distanceMeters,
+    deltaVMetersPerSecond: null,
+    propellantKilograms: null,
+    peakProperAccelerationG: null
+  };
 
   return {
+    ...request,
     id: `mock-${launchSite.id}-moon`,
-    routeType: "earth-to-moon",
-    launchSiteId: launchSite.id,
-    targetId: requestedTargetId === "low-earth-orbit" ? "moon" : requestedTargetId,
     targetName: "Moon",
-    estimatedTravelTime: "3-5 days",
-    deltaVCategory: "Very High",
-    modelType: "Mock cislunar transfer arc",
-    assumptionLevel: "Low-fidelity educational placeholder",
-    trajectory,
+    legs: [
+      {
+        id: "mock-lunar-transfer",
+        name: "Conceptual Earth-to-Moon route",
+        type: "lunar-transfer",
+        model: {
+          name: "Quadratic visualization curve",
+          fidelity: "conceptual",
+          referenceFrame: "ITRF",
+          propagator: "None",
+          forces: [],
+          dataSource: null,
+          dataEpochIso: null
+        },
+        trajectory,
+        metrics,
+        assumptions: moonAssumptions
+      }
+    ],
+    metrics,
+    assumptions: moonAssumptions,
+    targetSnapshot: null,
+    targetTrajectory: [],
     generatedAtIso: new Date().toISOString()
   };
 }
@@ -155,22 +167,19 @@ function quadraticBezier(
   );
 }
 
-function add(a: Vector3Meters, b: Vector3Meters): Vector3Meters {
-  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
-}
+function quadraticBezierVelocity(
+  start: Vector3Meters,
+  control: Vector3Meters,
+  end: Vector3Meters,
+  t: number,
+  durationSeconds: number
+): Vector3Meters {
+  const derivative = add(
+    scale({ x: control.x - start.x, y: control.y - start.y, z: control.z - start.z }, 2 * (1 - t)),
+    scale({ x: end.x - control.x, y: end.y - control.y, z: end.z - control.z }, 2 * t)
+  );
 
-function scale(vector: Vector3Meters, factor: number): Vector3Meters {
-  return { x: vector.x * factor, y: vector.y * factor, z: vector.z * factor };
-}
-
-function normalize(vector: Vector3Meters): Vector3Meters {
-  const magnitude = Math.hypot(vector.x, vector.y, vector.z);
-
-  return scale(vector, 1 / magnitude);
-}
-
-function smoothStep(t: number): number {
-  return t * t * (3 - 2 * t);
+  return scale(derivative, 1 / durationSeconds);
 }
 
 function degToRad(degrees: number): number {

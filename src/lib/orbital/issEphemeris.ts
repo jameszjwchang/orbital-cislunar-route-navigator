@@ -1,0 +1,132 @@
+import {
+  json2satrec,
+  propagate,
+  type OMMJsonObject
+} from "satellite.js";
+import { EARTH_RADIUS_METERS } from "./constants";
+import type { StateVector, TargetSnapshot, TrajectoryPoint } from "./types";
+import { magnitude } from "./vectors";
+
+const ISS_NORAD_CATALOG_ID = 25_544;
+const KILOMETERS_TO_METERS = 1_000;
+const DEFAULT_TARGET_SAMPLE_COUNT = 121;
+
+export type IssOmmRecord = OMMJsonObject;
+
+let cachedIssOmmPromise: Promise<IssOmmRecord> | null = null;
+
+export function loadIssOmm(): Promise<IssOmmRecord> {
+  if (!cachedIssOmmPromise) {
+    cachedIssOmmPromise = fetchIssOmm().catch((error) => {
+      cachedIssOmmPromise = null;
+      throw error;
+    });
+  }
+
+  return cachedIssOmmPromise;
+}
+
+async function fetchIssOmm(): Promise<IssOmmRecord> {
+  const baseUrl = import.meta.env.BASE_URL.replace(/\/$/, "");
+  const response = await fetch(`${baseUrl}/data/iss-omm.json`, { cache: "no-cache" });
+
+  if (!response.ok) {
+    throw new Error(`ISS orbital data request failed with status ${response.status}.`);
+  }
+
+  const payload: unknown = await response.json();
+  const record = Array.isArray(payload) ? payload[0] : payload;
+
+  if (!isIssOmmRecord(record)) {
+    throw new Error("ISS orbital data did not contain a valid OMM record.");
+  }
+
+  return record;
+}
+
+function isIssOmmRecord(value: unknown): value is IssOmmRecord {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const record = value as Partial<IssOmmRecord>;
+
+  return (
+    Number(record.NORAD_CAT_ID) === ISS_NORAD_CATALOG_ID &&
+    typeof record.EPOCH === "string" &&
+    Number.isFinite(Number(record.MEAN_MOTION)) &&
+    Number.isFinite(Number(record.ECCENTRICITY)) &&
+    Number.isFinite(Number(record.INCLINATION))
+  );
+}
+
+export function propagateIssState(omm: IssOmmRecord, date: Date): StateVector {
+  const result = propagate(json2satrec(omm), date);
+
+  if (!result) {
+    throw new Error(`SGP4 could not propagate the ISS state for ${date.toISOString()}.`);
+  }
+
+  return {
+    timestampIso: date.toISOString(),
+    referenceFrame: "TEME",
+    positionMeters: {
+      x: result.position.x * KILOMETERS_TO_METERS,
+      y: result.position.y * KILOMETERS_TO_METERS,
+      z: result.position.z * KILOMETERS_TO_METERS
+    },
+    velocityMetersPerSecond: {
+      x: result.velocity.x * KILOMETERS_TO_METERS,
+      y: result.velocity.y * KILOMETERS_TO_METERS,
+      z: result.velocity.z * KILOMETERS_TO_METERS
+    },
+    massKilograms: null,
+    properAccelerationMetersPerSecondSquared: null
+  };
+}
+
+export function createIssSnapshot(omm: IssOmmRecord, date: Date): TargetSnapshot {
+  const state = propagateIssState(omm, date);
+  const epoch = parseOmmEpoch(omm.EPOCH);
+
+  return {
+    id: "iss",
+    name: omm.OBJECT_NAME,
+    noradCatalogId: ISS_NORAD_CATALOG_ID,
+    state,
+    altitudeMeters: magnitude(state.positionMeters) - EARTH_RADIUS_METERS,
+    speedMetersPerSecond: magnitude(state.velocityMetersPerSecond),
+    dataSource: "CelesTrak GP OMM propagated with SGP4",
+    dataEpochIso: epoch.toISOString(),
+    dataAgeSeconds: Math.max((date.getTime() - epoch.getTime()) / 1_000, 0)
+  };
+}
+
+export function sampleIssOrbit(
+  omm: IssOmmRecord,
+  start: Date,
+  durationSeconds: number,
+  sampleCount = DEFAULT_TARGET_SAMPLE_COUNT
+): TrajectoryPoint[] {
+  return Array.from({ length: sampleCount }, (_, index) => {
+    const elapsedSeconds = (durationSeconds * index) / (sampleCount - 1);
+    const date = new Date(start.getTime() + elapsedSeconds * 1_000);
+    const state = propagateIssState(omm, date);
+
+    return {
+      ...state,
+      label: index === 0 ? "ISS now" : index === sampleCount - 1 ? "One orbit" : "ISS orbit",
+      elapsedSeconds
+    };
+  });
+}
+
+function parseOmmEpoch(value: string): Date {
+  const epoch = new Date(value.endsWith("Z") ? value : `${value}Z`);
+
+  if (Number.isNaN(epoch.getTime())) {
+    throw new Error(`Invalid ISS OMM epoch: ${value}`);
+  }
+
+  return epoch;
+}

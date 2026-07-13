@@ -30,26 +30,27 @@ const homeUrl = import.meta.env.BASE_URL;
           <h2>Goal</h2>
           <p>
             The first version focuses on project setup, clean structure, and an
-            impressive globe-based visualization. Users can choose a launch site,
-            route type, and target, then inspect a mock route.
+            globe-based visualization and a first physics-backed ISS transfer. Users
+            can inspect current SGP4-propagated ISS state data and a calculated
+            parking-orbit transfer.
           </p>
         </article>
 
         <article>
           <h2>Scientific limits</h2>
           <p>
-            The current route is not a flight solution. It does not model real rocket
-            ascent, atmosphere, weather, launch windows, thrust profiles, n-body
-            perturbations, vehicle limits, or mission safety constraints.
+            The ISS transfer is not a flight solution. It begins in an idealized
+            parking orbit and does not model real rocket ascent, atmosphere, weather,
+            launch windows, finite thrust, docking, vehicle limits, or mission safety.
           </p>
         </article>
 
         <article>
           <h2>Future direction</h2>
           <p>
-            Later versions can add Hohmann transfers, patched conics, Lambert solving,
-            launch-window reasoning, and JPL Horizons ephemeris data while preserving
-            a clear separation between physics modules and interface code.
+            Later versions can add ascent and launch-window reasoning, Lambert solving,
+            finite burns, perturbations, vehicle models, rendezvous constraints, and
+            cislunar trajectory design while preserving the physics/UI separation.
           </p>
         </article>
       </section>
