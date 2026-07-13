@@ -3,14 +3,24 @@ import type { Assumption } from "@/lib/orbital/types";
 
 const assumptions: Assumption[] = [
   {
-    title: "Current ISS tracking",
+    title: "Epoch-aware ISS tracking",
     detail:
       "The ISS position and velocity use a recently published CelesTrak OMM record propagated to the route departure time with SGP4."
   },
   {
-    title: "Route starts in parking orbit",
+    title: "Launch begins at the selected pad",
     detail:
-      "The calculated ISS route starts in an idealized 200 km circular orbit. The selected launch site is context only until an ascent and launch-window model is added."
+      "A numerical 3-DOF point-mass model integrates staged Falcon 9 ascent, atmospheric drag, rotating-Earth initial velocity, propellant depletion, coast, and circularization."
+  },
+  {
+    title: "Public and estimated Falcon 9 data",
+    detail:
+      "Published SpaceX thrust and geometry are used where available. Stage masses, vacuum performance, drag, and the transparent pitch controller are editable estimates because operational vehicle and guidance data are not public."
+  },
+  {
+    title: "Launch opportunities are plane crossings",
+    detail:
+      "Suggested times are when the rotating launch site crosses the propagated ISS orbital plane. Weather, range clearance, collision avoidance, and rendezvous phasing can invalidate them."
   },
   {
     title: "Analytical transfer",
@@ -20,7 +30,7 @@ const assumptions: Assumption[] = [
   {
     title: "Not an operational rendezvous",
     detail:
-      "The model omits atmosphere, launch windows, finite thrust, perturbations, navigation uncertainty, collision avoidance, proximity operations, and docking."
+      "The ascent is educational, not SpaceX flight software. It omits winds and weather, attitude dynamics, structural flex, engine transients, range safety, detailed aerodynamics, navigation uncertainty, collision avoidance, proximity operations, and docking. The parking-orbit-to-ISS phase is not yet continuous with the ascent endpoint."
   },
   {
     title: "Moon route is still a mock",

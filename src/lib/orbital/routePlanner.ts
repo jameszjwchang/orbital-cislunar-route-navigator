@@ -1,5 +1,6 @@
-import { buildIssTransferRoute } from "./issTransfer";
+import { buildIssGroundLaunchRoute } from "./issLaunchRoute";
 import { loadIssOmm } from "./issEphemeris";
+import { DEFAULT_FALCON_9_PARAMETERS, normalizeLaunchParameters, validateLaunchParameters } from "./launchVehicles";
 import {
   getDefaultTargetForRouteType,
   getMockRoute,
@@ -14,7 +15,9 @@ export const DEFAULT_ROUTE_REQUEST: RouteRequest = {
   routeType: "earth-to-orbit",
   launchSiteId: "kennedy-space-center",
   targetId: "iss",
-  departureTimeIso: new Date().toISOString()
+  departureTimeIso: new Date().toISOString(),
+  autoSelectLaunchWindow: true,
+  launchParameters: DEFAULT_FALCON_9_PARAMETERS
 };
 
 export async function getRoute(request: Partial<RouteRequest> = {}): Promise<RouteResult> {
@@ -24,11 +27,15 @@ export async function getRoute(request: Partial<RouteRequest> = {}): Promise<Rou
     routeType,
     targetId,
     launchSiteId: request.launchSiteId ?? DEFAULT_ROUTE_REQUEST.launchSiteId,
-    departureTimeIso: request.departureTimeIso ?? new Date().toISOString()
+    departureTimeIso: request.departureTimeIso ?? new Date().toISOString(),
+    autoSelectLaunchWindow:
+      request.autoSelectLaunchWindow ?? DEFAULT_ROUTE_REQUEST.autoSelectLaunchWindow,
+    launchParameters: normalizeLaunchParameters(request.launchParameters)
   };
 
   if (routeType === "earth-to-orbit" && targetId === "iss") {
-    return buildIssTransferRoute(await loadIssOmm(), completeRequest);
+    validateLaunchParameters(completeRequest.launchParameters);
+    return buildIssGroundLaunchRoute(await loadIssOmm(), completeRequest);
   }
 
   return getMockRoute(completeRequest);

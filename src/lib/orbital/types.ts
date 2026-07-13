@@ -3,6 +3,8 @@ export type TargetId = "iss" | "moon";
 
 export type ReferenceFrame = "TEME" | "ITRF" | "MOON_FIXED";
 export type MissionLegType =
+  | "launch-ascent"
+  | "parking-orbit-coast"
   | "parking-orbit"
   | "transfer"
   | "orbit-insertion"
@@ -46,6 +48,68 @@ export interface RouteMetrics {
   peakProperAccelerationG: number | null;
 }
 
+export interface RocketStageParameters {
+  name: string;
+  dryMassKilograms: number;
+  propellantMassKilograms: number;
+  thrustSeaLevelNewtons: number;
+  thrustVacuumNewtons: number;
+  specificImpulseSeaLevelSeconds: number;
+  specificImpulseVacuumSeconds: number;
+  minimumThrottle: number;
+}
+
+export interface LaunchSimulationParameters {
+  vehicleId: "falcon-9-block-5";
+  payloadMassKilograms: number;
+  fairingMassKilograms: number;
+  referenceAreaSquareMeters: number;
+  dragCoefficient: number;
+  targetParkingAltitudeMeters: number;
+  maximumProperAccelerationG: number;
+  maximumDynamicPressurePascals: number;
+  integrationTimeStepSeconds: number;
+  stage1: RocketStageParameters;
+  stage2: RocketStageParameters;
+}
+
+export interface LaunchWindowSuggestion {
+  id: string;
+  departureTimeIso: string;
+  launchAzimuthDegrees: number;
+  planeAlignmentErrorDegrees: number;
+  opportunity: "ascending-plane" | "descending-plane";
+}
+
+export interface LaunchSimulationSummary {
+  vehicleName: string;
+  initialMassKilograms: number;
+  finalMassKilograms: number;
+  propellantConsumedKilograms: number;
+  propellantRemainingKilograms: number;
+  stage1BurnTimeSeconds: number;
+  stage2BurnTimeSeconds: number;
+  stagingTimeSeconds: number;
+  insertionAltitudeMeters: number;
+  insertionSpeedMetersPerSecond: number;
+  achievedPerigeeAltitudeMeters: number;
+  achievedApogeeAltitudeMeters: number;
+  achievedInclinationDegrees: number;
+  peakDynamicPressurePascals: number;
+  peakMach: number;
+  peakProperAccelerationG: number;
+  gravityLossMetersPerSecond: number;
+  dragLossMetersPerSecond: number;
+  success: boolean;
+  warning: string | null;
+}
+
+export interface AlternativeLaunchTrajectory {
+  window: LaunchWindowSuggestion;
+  trajectory: TrajectoryPoint[];
+  success: boolean;
+}
+
 export interface ModelAssumption {
   id: string;
   title: string;
@@ -78,6 +142,8 @@ export interface RouteRequest {
   launchSiteId: string;
   targetId: TargetId;
   departureTimeIso: string;
+  autoSelectLaunchWindow: boolean;
+  launchParameters: LaunchSimulationParameters;
 }
 
 export interface TargetSnapshot {
@@ -100,6 +166,9 @@ export interface RouteResult extends RouteRequest {
   assumptions: ModelAssumption[];
   targetSnapshot: TargetSnapshot | null;
   targetTrajectory: TrajectoryPoint[];
+  launchWindows: LaunchWindowSuggestion[];
+  launchSummary: LaunchSimulationSummary | null;
+  alternativeLaunchTrajectories: AlternativeLaunchTrajectory[];
   generatedAtIso: string;
 }
 

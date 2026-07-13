@@ -29,9 +29,9 @@ const homeUrl = import.meta.env.BASE_URL;
         <article>
           <h2>Goal</h2>
           <p>
-            The first version focuses on project setup, clean structure, and an
-            globe-based visualization and a first physics-backed ISS transfer. Users
-            can inspect current SGP4-propagated ISS state data and a calculated
+            The current version starts at a selected launch site, searches for ISS
+            orbital-plane crossings, numerically simulates a staged Falcon 9 ascent,
+            and shows current SGP4-propagated ISS state data and an analytical
             parking-orbit transfer.
           </p>
         </article>
@@ -39,18 +39,21 @@ const homeUrl = import.meta.env.BASE_URL;
         <article>
           <h2>Scientific limits</h2>
           <p>
-            The ISS transfer is not a flight solution. It begins in an idealized
-            parking orbit and does not model real rocket ascent, atmosphere, weather,
-            launch windows, finite thrust, docking, vehicle limits, or mission safety.
+            This is not a flight solution. The ascent is a 3-DOF point-mass engineering
+            model built from incomplete public vehicle data, a standard atmosphere,
+            and educational guidance. It does not reproduce SpaceX flight software,
+            weather, winds, range safety, structural dynamics, detailed aerodynamics,
+            rendezvous phasing, proximity operations, or docking.
           </p>
         </article>
 
         <article>
           <h2>Future direction</h2>
           <p>
-            Later versions can add ascent and launch-window reasoning, Lambert solving,
-            finite burns, perturbations, vehicle models, rendezvous constraints, and
-            cislunar trajectory design while preserving the physics/UI separation.
+            Later versions can connect the achieved parking-orbit state continuously
+            to an optimized ISS rendezvous, add day-specific atmosphere and winds,
+            higher-fidelity guidance and aerodynamics, perturbations, operational
+            constraints, and cislunar trajectory design.
           </p>
         </article>
       </section>

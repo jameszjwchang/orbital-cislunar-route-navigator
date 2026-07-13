@@ -115,7 +115,12 @@ export function sampleIssOrbit(
 
     return {
       ...state,
-      label: index === 0 ? "ISS now" : index === sampleCount - 1 ? "One orbit" : "ISS orbit",
+      label:
+        index === 0
+          ? "ISS at route epoch"
+          : index === sampleCount - 1
+            ? "One orbit"
+            : "ISS orbit",
       elapsedSeconds
     };
   });

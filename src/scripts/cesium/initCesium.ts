@@ -35,6 +35,7 @@ import {
   MOON_RADIUS_METERS
 } from "@/lib/orbital/constants";
 import { SPACEPORTS, getSpaceportById } from "@/lib/orbital/spaceports";
+import { DEFAULT_FALCON_9_PARAMETERS } from "@/lib/orbital/launchVehicles";
 import {
   getDefaultTargetForRouteType,
   getRoute,
@@ -43,6 +44,7 @@ import {
 } from "@/lib/orbital/routePlanner";
 import type {
   LaunchSite,
+  LaunchSimulationParameters,
   RouteResult,
   RouteType,
   StateVector,
@@ -54,6 +56,7 @@ import type {
 const ROUTE_ENTITY_PREFIX = "active-route-leg-";
 const TARGET_ORBIT_ENTITY_ID = "active-target-orbit";
 const TARGET_ENTITY_ID = "active-target";
+const ALTERNATIVE_ROUTE_ENTITY_PREFIX = "alternative-launch-";
 const ISS_REFRESH_INTERVAL_MS = 30_000;
 const EARTH_FOCUS_LONGITUDE_DEG = -60;
 const EARTH_FOCUS_LATITUDE_DEG = 18;
@@ -805,6 +808,7 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
   const routeTypeSelect = getSelect("route-type");
   const launchSiteSelect = getSelect("launch-site");
   const targetSelect = getSelect("target");
+  const routeForm = document.querySelector<HTMLFormElement>(".route-form");
 
   routeTypeSelect?.addEventListener("change", () => {
     const routeType = readRouteType();
@@ -821,6 +825,31 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
   });
 
   targetSelect?.addEventListener("change", () => {
+    void refreshRoute(viewer);
+  });
+
+  routeForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void refreshRoute(viewer);
+  });
+
+  document.getElementById("auto-launch-window")?.addEventListener("change", (event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const launchTime = document.getElementById("launch-time") as HTMLInputElement | null;
+    if (launchTime) launchTime.disabled = input.checked;
+  });
+
+  document.getElementById("launch-window-list")?.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-launch-time]");
+    if (!button?.dataset.launchTime) return;
+
+    const launchTime = document.getElementById("launch-time") as HTMLInputElement | null;
+    const autoWindow = document.getElementById("auto-launch-window") as HTMLInputElement | null;
+    if (launchTime) {
+      launchTime.value = toDateTimeLocalValue(new Date(button.dataset.launchTime));
+      launchTime.disabled = false;
+    }
+    if (autoWindow) autoWindow.checked = false;
     void refreshRoute(viewer);
   });
 
@@ -852,7 +881,9 @@ async function refreshRoute(viewer: Viewer): Promise<void> {
       routeType: readRouteType(),
       launchSiteId: getSelectedLaunchSite().id,
       targetId: readTargetId(),
-      departureTimeIso: new Date().toISOString()
+      departureTimeIso: readLaunchTime(),
+      autoSelectLaunchWindow: readAutoLaunchWindow(),
+      launchParameters: readLaunchParameters()
     });
 
     if (refreshSequence !== routeRefreshSequence) {
@@ -891,7 +922,25 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
         material:
           route.routeType === "earth-to-moon"
             ? Color.fromCssColorString("#9ffcff").withAlpha(0.9)
-            : Color.fromCssColorString("#f6b24a").withAlpha(0.94)
+            : leg.type === "launch-ascent"
+              ? Color.fromCssColorString("#74f0a7").withAlpha(0.96)
+              : Color.fromCssColorString("#f6b24a").withAlpha(0.94)
+      }
+    });
+  });
+
+  route.alternativeLaunchTrajectories.forEach((alternative, index) => {
+    viewer.entities.add({
+      id: `${ALTERNATIVE_ROUTE_ENTITY_PREFIX}${index}`,
+      name: `Alternative launch: ${formatDateTime(alternative.window.departureTimeIso)}`,
+      description: `${alternative.window.opportunity}; ${alternative.window.launchAzimuthDegrees.toFixed(1)}° launch azimuth.`,
+      polyline: {
+        positions: alternative.trajectory.map(statePositionToFixedCartesian),
+        width: 2,
+        material: new PolylineDashMaterialProperty({
+          color: Color.fromCssColorString(index === 0 ? "#a5b4fc" : "#f9a8d4").withAlpha(0.72),
+          dashLength: 14
+        })
       }
     });
   });
@@ -925,7 +974,7 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
         pixelSize: 11
       },
       label: {
-        text: "ISS now",
+        text: "ISS at transfer epoch",
         fillColor: Color.WHITE,
         font: "13px system-ui, sans-serif",
         outlineColor: Color.BLACK,
@@ -945,7 +994,11 @@ function updateRouteOutput(route: RouteResult): void {
 
   setText(
     "route-status",
-    target ? "Current ISS state and calculated parking-orbit transfer" : "Conceptual Moon route"
+    target
+      ? route.launchSummary?.success
+        ? "Ground launch reaches parking orbit; ISS transfer remains analytical"
+        : "Launch inputs do not reach a stable parking orbit"
+      : "Conceptual Moon route"
   );
   setText("departure-time", formatDateTime(route.departureTimeIso));
   setText("estimated-travel-time", formatDuration(route.metrics.durationSeconds));
@@ -956,6 +1009,41 @@ function updateRouteOutput(route: RouteResult): void {
       : `${route.metrics.deltaVMetersPerSecond.toFixed(1)} m/s`
   );
   setText("route-distance", formatDistance(route.metrics.distanceMeters));
+  const launch = route.launchSummary;
+  setText(
+    "launch-result",
+    launch
+      ? `${launch.success ? "Stable orbit reached" : "Orbit not reached"}; ${formatDuration(
+          launch.stage1BurnTimeSeconds + launch.stage2BurnTimeSeconds
+        )} powered; staging at T+${formatDuration(launch.stagingTimeSeconds)}`
+      : "Unavailable"
+  );
+  setText(
+    "insertion-orbit",
+    launch
+      ? `${formatKilometers(launch.achievedPerigeeAltitudeMeters)} × ${formatKilometers(
+          launch.achievedApogeeAltitudeMeters
+        )}, ${launch.achievedInclinationDegrees.toFixed(2)}° inclination`
+      : "Unavailable"
+  );
+  setText(
+    "propellant-use",
+    launch
+      ? `${formatMass(launch.initialMassKilograms)} / ${formatMass(
+          launch.propellantConsumedKilograms
+        )} / ${formatMass(
+          launch.propellantRemainingKilograms
+        )}`
+      : "Unavailable"
+  );
+  setText(
+    "ascent-environment",
+    launch
+      ? `${launch.peakProperAccelerationG.toFixed(2)} g / ${(
+          launch.peakDynamicPressurePascals / 1_000
+        ).toFixed(1)} kPa / Mach ${launch.peakMach.toFixed(1)}`
+      : "Unavailable"
+  );
   setText(
     "target-altitude",
     target ? `${(target.altitudeMeters / 1_000).toFixed(1)} km` : "Unavailable"
@@ -974,15 +1062,23 @@ function updateRouteOutput(route: RouteResult): void {
   setText(
     "assumption-level",
     route.targetId === "iss"
-      ? "Analytical orbit-to-orbit estimate; ascent and docking excluded"
+      ? "Numerical 3-DOF ascent; proprietary guidance, weather, range safety, rendezvous phasing, and docking excluded"
       : "Conceptual visualization only"
   );
+  updateLaunchWindowOutput(route);
+
+  const launchTimeInput = document.getElementById("launch-time") as HTMLInputElement | null;
+  if (launchTimeInput && readAutoLaunchWindow()) {
+    launchTimeInput.value = toDateTimeLocalValue(new Date(route.departureTimeIso));
+    launchTimeInput.disabled = true;
+  }
 }
 
 function removeRouteEntities(viewer: Viewer): void {
   for (const entity of [...viewer.entities.values]) {
     if (
       entity.id.startsWith(ROUTE_ENTITY_PREFIX) ||
+      entity.id.startsWith(ALTERNATIVE_ROUTE_ENTITY_PREFIX) ||
       entity.id === TARGET_ORBIT_ENTITY_ID ||
       entity.id === TARGET_ENTITY_ID
     ) {
@@ -1278,6 +1374,133 @@ function readTargetId(): TargetId {
   const selected = getSelect("target")?.value ?? getDefaultTargetForRouteType(readRouteType());
 
   return isTargetId(selected) ? selected : getDefaultTargetForRouteType(readRouteType());
+}
+
+function readAutoLaunchWindow(): boolean {
+  return (document.getElementById("auto-launch-window") as HTMLInputElement | null)?.checked ?? true;
+}
+
+function readLaunchTime(): string {
+  if (readAutoLaunchWindow()) return new Date().toISOString();
+
+  const input = document.getElementById("launch-time") as HTMLInputElement | null;
+  if (!input?.value) return new Date().toISOString();
+
+  const date = new Date(input.value);
+  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+}
+
+function readLaunchParameters(): LaunchSimulationParameters {
+  const defaults = DEFAULT_FALCON_9_PARAMETERS;
+
+  return {
+    ...defaults,
+    payloadMassKilograms: readNumberInput("payload-mass", defaults.payloadMassKilograms),
+    fairingMassKilograms: readNumberInput("fairing-mass", defaults.fairingMassKilograms),
+    referenceAreaSquareMeters: readNumberInput("reference-area", defaults.referenceAreaSquareMeters),
+    dragCoefficient: readNumberInput("drag-coefficient", defaults.dragCoefficient),
+    targetParkingAltitudeMeters:
+      readNumberInput("parking-altitude", defaults.targetParkingAltitudeMeters / 1_000) * 1_000,
+    maximumProperAccelerationG: readNumberInput(
+      "max-acceleration",
+      defaults.maximumProperAccelerationG
+    ),
+    maximumDynamicPressurePascals:
+      readNumberInput("max-dynamic-pressure", defaults.maximumDynamicPressurePascals / 1_000) *
+      1_000,
+    integrationTimeStepSeconds: readNumberInput(
+      "integration-step",
+      defaults.integrationTimeStepSeconds
+    ),
+    stage1: {
+      ...defaults.stage1,
+      dryMassKilograms: readNumberInput("stage1-dry-mass", defaults.stage1.dryMassKilograms),
+      propellantMassKilograms: readNumberInput(
+        "stage1-propellant",
+        defaults.stage1.propellantMassKilograms
+      ),
+      thrustSeaLevelNewtons:
+        readNumberInput("stage1-thrust", defaults.stage1.thrustSeaLevelNewtons / 1_000) * 1_000,
+      specificImpulseSeaLevelSeconds: readNumberInput(
+        "stage1-isp",
+        defaults.stage1.specificImpulseSeaLevelSeconds
+      )
+    },
+    stage2: {
+      ...defaults.stage2,
+      dryMassKilograms: readNumberInput("stage2-dry-mass", defaults.stage2.dryMassKilograms),
+      propellantMassKilograms: readNumberInput(
+        "stage2-propellant",
+        defaults.stage2.propellantMassKilograms
+      ),
+      thrustVacuumNewtons:
+        readNumberInput("stage2-thrust", defaults.stage2.thrustVacuumNewtons / 1_000) * 1_000,
+      specificImpulseVacuumSeconds: readNumberInput(
+        "stage2-isp",
+        defaults.stage2.specificImpulseVacuumSeconds
+      )
+    }
+  };
+}
+
+function readNumberInput(id: string, fallback: number): number {
+  const value = Number((document.getElementById(id) as HTMLInputElement | null)?.value);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function updateLaunchWindowOutput(route: RouteResult): void {
+  const container = document.getElementById("launch-window-list");
+  if (!container) return;
+
+  if (route.launchWindows.length === 0) {
+    container.replaceChildren(
+      createTextElement("span", "No launch windows for this route.", "muted-copy")
+    );
+    return;
+  }
+
+  const buttons = route.launchWindows.map((window, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "launch-window-button";
+    button.dataset.launchTime = window.departureTimeIso;
+    const time = createTextElement("strong", formatDateTime(window.departureTimeIso));
+    const azimuth = createTextElement("span", `${window.launchAzimuthDegrees.toFixed(1)}° azimuth`);
+    const detail = createTextElement(
+      "small",
+      `${window.opportunity.replace("-", " ")} · ${window.planeAlignmentErrorDegrees.toFixed(4)}° plane error · path ${index + 1}`
+    );
+    detail.style.gridColumn = "1 / -1";
+    button.append(time, azimuth, detail);
+    return button;
+  });
+  container.replaceChildren(...buttons);
+}
+
+function createTextElement<K extends keyof HTMLElementTagNameMap>(
+  tagName: K,
+  value: string,
+  className?: string
+): HTMLElementTagNameMap[K] {
+  const element = document.createElement(tagName);
+  element.textContent = value;
+  if (className) element.className = className;
+  return element;
+}
+
+function toDateTimeLocalValue(date: Date): string {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 19);
+}
+
+function formatKilometers(meters: number): string {
+  return `${(meters / 1_000).toFixed(1)} km`;
+}
+
+function formatMass(kilograms: number): string {
+  return kilograms >= 1_000
+    ? `${(kilograms / 1_000).toFixed(1)} t`
+    : `${kilograms.toFixed(0)} kg`;
 }
 
 function getSelect(id: string): HTMLSelectElement | null {

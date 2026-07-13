@@ -32,7 +32,8 @@ body {
 }
 
 button,
-select {
+select,
+input {
   font: inherit;
 }
 
@@ -57,6 +58,8 @@ button:hover {
 
 button:focus-visible,
 select:focus-visible,
+input:focus-visible,
+summary:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--accent-warm);
   outline-offset: 3px;
@@ -170,7 +173,8 @@ h2 {
   font-weight: 700;
 }
 
-.field-group select {
+.field-group select,
+.field-group input {
   width: 100%;
   min-height: 42px;
   border: 1px solid rgba(141, 224, 255, 0.2);
@@ -178,6 +182,94 @@ h2 {
   background: rgba(3, 9, 15, 0.78);
   color: var(--text);
   padding: 0 12px;
+}
+
+.checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.checkbox-field input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent-warm);
+}
+
+.parameter-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.advanced-parameters {
+  border: 1px solid rgba(141, 224, 255, 0.14);
+  border-radius: 6px;
+  padding: 11px;
+}
+
+.advanced-parameters summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.advanced-parameters p,
+.muted-copy {
+  margin: 10px 0;
+  color: var(--soft);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.calculate-button {
+  border-color: rgba(246, 178, 74, 0.62);
+  background: rgba(111, 67, 18, 0.72);
+  font-weight: 750;
+}
+
+.launch-windows {
+  display: grid;
+  gap: 9px;
+}
+
+.section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+
+.section-heading small {
+  color: var(--soft);
+  font-size: 0.65rem;
+}
+
+.launch-window-list {
+  display: grid;
+  gap: 7px;
+}
+
+.launch-window-button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  min-height: 0;
+  padding: 9px 10px;
+  text-align: left;
+}
+
+.launch-window-button small {
+  color: var(--soft);
+  font-size: 0.68rem;
 }
 
 .camera-actions {

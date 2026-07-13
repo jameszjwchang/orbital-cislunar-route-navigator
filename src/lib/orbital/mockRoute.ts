@@ -133,6 +133,9 @@ function buildEarthToMoonRoute(
     assumptions: moonAssumptions,
     targetSnapshot: null,
     targetTrajectory: [],
+    launchWindows: [],
+    launchSummary: null,
+    alternativeLaunchTrajectories: [],
     generatedAtIso: new Date().toISOString()
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import issOmmPayload from "../../../public/data/iss-omm.json";
 import { propagateIssState, type IssOmmRecord } from "./issEphemeris";
 import { buildIssTransferRoute } from "./issTransfer";
+import { DEFAULT_FALCON_9_PARAMETERS } from "./launchVehicles";
 import { distance, magnitude } from "./vectors";
 
 const issOmm = issOmmPayload[0] as IssOmmRecord;
@@ -26,7 +27,9 @@ describe("ISS parking-orbit transfer", () => {
     routeType: "earth-to-orbit",
     launchSiteId: "kennedy-space-center",
     targetId: "iss",
-    departureTimeIso
+    departureTimeIso,
+    autoSelectLaunchWindow: false,
+    launchParameters: DEFAULT_FALCON_9_PARAMETERS
   });
 
   it("returns the redesigned time-, frame-, velocity-, leg-, metric-, and assumption-aware schema", () => {

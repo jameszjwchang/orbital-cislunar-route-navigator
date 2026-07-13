@@ -164,6 +164,9 @@ export function buildIssTransferRoute(
     assumptions: transferAssumptions,
     targetSnapshot: issSnapshot,
     targetTrajectory: sampleIssOrbit(omm, departure, estimatedPeriodSeconds),
+    launchWindows: [],
+    launchSummary: null,
+    alternativeLaunchTrajectories: [],
     generatedAtIso: new Date().toISOString()
   };
 }

@@ -1,5 +1,6 @@
 ---
 import { SPACEPORTS } from "@/lib/orbital/spaceports";
+import { DEFAULT_FALCON_9_PARAMETERS as f9 } from "@/lib/orbital/launchVehicles";
 ---
 
 <aside class="control-panel route-panel" aria-labelledby="navigation-panel-title">
@@ -37,7 +38,110 @@ import { SPACEPORTS } from "@/lib/orbital/spaceports";
         <option value="moon">Moon</option>
       </select>
     </label>
+
+    <label class="field-group" for="launch-vehicle">
+      <span>Launch vehicle</span>
+      <select id="launch-vehicle" name="launchVehicle">
+        <option value="falcon-9-block-5" selected>Falcon 9 Block 5</option>
+      </select>
+    </label>
+
+    <label class="field-group" for="launch-time">
+      <span>Launch time</span>
+      <input id="launch-time" name="launchTime" type="datetime-local" step="1" />
+    </label>
+
+    <label class="checkbox-field" for="auto-launch-window">
+      <input id="auto-launch-window" type="checkbox" checked />
+      <span>Use next ISS plane-crossing opportunity</span>
+    </label>
+
+    <div class="parameter-grid">
+      <label class="field-group" for="payload-mass">
+        <span>Cargo mass (kg)</span>
+        <input id="payload-mass" type="number" min="1" step="100" value={f9.payloadMassKilograms} />
+      </label>
+      <label class="field-group" for="parking-altitude">
+        <span>Parking altitude (km)</span>
+        <input id="parking-altitude" type="number" min="140" max="1000" step="10" value={f9.targetParkingAltitudeMeters / 1000} />
+      </label>
+    </div>
+
+    <details class="advanced-parameters">
+      <summary>Vehicle and physics parameters</summary>
+      <p>Public SpaceX values are marked published. Mass and vacuum values marked estimated remain editable.</p>
+      <div class="parameter-grid">
+        <label class="field-group" for="stage1-propellant">
+          <span>Stage 1 propellant (kg, estimated)</span>
+          <input id="stage1-propellant" type="number" min="1" step="100" value={f9.stage1.propellantMassKilograms} />
+        </label>
+        <label class="field-group" for="stage1-dry-mass">
+          <span>Stage 1 dry (kg, estimated)</span>
+          <input id="stage1-dry-mass" type="number" min="1" step="100" value={f9.stage1.dryMassKilograms} />
+        </label>
+        <label class="field-group" for="stage2-propellant">
+          <span>Stage 2 propellant (kg, estimated)</span>
+          <input id="stage2-propellant" type="number" min="1" step="100" value={f9.stage2.propellantMassKilograms} />
+        </label>
+        <label class="field-group" for="stage2-dry-mass">
+          <span>Stage 2 dry (kg, estimated)</span>
+          <input id="stage2-dry-mass" type="number" min="1" step="100" value={f9.stage2.dryMassKilograms} />
+        </label>
+        <label class="field-group" for="fairing-mass">
+          <span>Fairing mass (kg, estimated)</span>
+          <input id="fairing-mass" type="number" min="1" step="100" value={f9.fairingMassKilograms} />
+        </label>
+        <label class="field-group" for="reference-area">
+          <span>Reference area (m²)</span>
+          <input id="reference-area" type="number" min="0.1" step="0.1" value={f9.referenceAreaSquareMeters.toFixed(2)} />
+        </label>
+        <label class="field-group" for="drag-coefficient">
+          <span>Drag coefficient</span>
+          <input id="drag-coefficient" type="number" min="0.01" step="0.01" value={f9.dragCoefficient} />
+        </label>
+        <label class="field-group" for="max-acceleration">
+          <span>Acceleration limit (g)</span>
+          <input id="max-acceleration" type="number" min="1" step="0.1" value={f9.maximumProperAccelerationG} />
+        </label>
+        <label class="field-group" for="max-dynamic-pressure">
+          <span>Max-Q target (kPa)</span>
+          <input id="max-dynamic-pressure" type="number" min="1" step="1" value={f9.maximumDynamicPressurePascals / 1000} />
+        </label>
+        <label class="field-group" for="integration-step">
+          <span>Integrator step (s)</span>
+          <input id="integration-step" type="number" min="0.1" max="2" step="0.1" value={f9.integrationTimeStepSeconds} />
+        </label>
+        <label class="field-group" for="stage1-thrust">
+          <span>Stage 1 sea-level thrust (kN, published)</span>
+          <input id="stage1-thrust" type="number" min="1" step="1" value={f9.stage1.thrustSeaLevelNewtons / 1000} />
+        </label>
+        <label class="field-group" for="stage1-isp">
+          <span>Stage 1 sea-level Isp (s, estimated)</span>
+          <input id="stage1-isp" type="number" min="1" step="1" value={f9.stage1.specificImpulseSeaLevelSeconds} />
+        </label>
+        <label class="field-group" for="stage2-thrust">
+          <span>Stage 2 vacuum thrust (kN, published)</span>
+          <input id="stage2-thrust" type="number" min="1" step="1" value={f9.stage2.thrustVacuumNewtons / 1000} />
+        </label>
+        <label class="field-group" for="stage2-isp">
+          <span>Stage 2 vacuum Isp (s, estimated)</span>
+          <input id="stage2-isp" type="number" min="1" step="1" value={f9.stage2.specificImpulseVacuumSeconds} />
+        </label>
+      </div>
+    </details>
+
+    <button class="calculate-button" type="submit">Calculate launch</button>
   </form>
+
+  <section class="launch-windows" aria-labelledby="launch-window-title">
+    <div class="section-heading">
+      <span id="launch-window-title">Suggested ISS launch opportunities</span>
+      <small>Plane alignment only</small>
+    </div>
+    <div id="launch-window-list" class="launch-window-list">
+      <span class="muted-copy">Calculating plane crossings…</span>
+    </div>
+  </section>
 
   <div class="camera-actions" aria-label="Camera controls">
     <button type="button" data-cesium-action="focus-earth">Focus Earth</button>
@@ -55,11 +159,27 @@ import { SPACEPORTS } from "@/lib/orbital/spaceports";
       <strong id="departure-time">--</strong>
     </div>
     <div class="result-metric">
-      <span>Transfer time</span>
+      <span>Total modeled time</span>
       <strong id="estimated-travel-time">--</strong>
     </div>
     <div class="result-metric">
-      <span>Calculated transfer delta-v</span>
+      <span>Ground-to-orbit result</span>
+      <strong id="launch-result">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>Insertion orbit</span>
+      <strong id="insertion-orbit">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>Initial mass / propellant used / remaining</span>
+      <strong id="propellant-use">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>Peak acceleration / Max-Q / Mach</span>
+      <strong id="ascent-environment">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>Parking-orbit transfer delta-v</span>
       <strong id="delta-v">--</strong>
     </div>
     <div class="result-metric">
@@ -67,11 +187,11 @@ import { SPACEPORTS } from "@/lib/orbital/spaceports";
       <strong id="route-distance">--</strong>
     </div>
     <div class="result-metric">
-      <span>ISS altitude now</span>
+      <span>ISS altitude at transfer epoch</span>
       <strong id="target-altitude">--</strong>
     </div>
     <div class="result-metric">
-      <span>ISS inertial speed now</span>
+      <span>ISS speed at transfer epoch</span>
       <strong id="target-speed">--</strong>
     </div>
     <div class="result-metric">
@@ -84,7 +204,7 @@ import { SPACEPORTS } from "@/lib/orbital/spaceports";
     </div>
     <div class="result-metric">
       <span>Model boundary</span>
-      <strong id="assumption-level">Atmospheric ascent and docking are excluded</strong>
+      <strong id="assumption-level">Educational launch simulation; docking is excluded</strong>
     </div>
   </section>
 </aside>
