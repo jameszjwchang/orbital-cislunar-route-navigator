@@ -121,7 +121,7 @@ const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
 
 let activeRoute: RouteResult | null = null;
 let liveIssEntity: Entity | null = null;
-let missionInputsConfirmed = false;
+let selectedLaunchWindowIso: string | null = null;
 let routeRefreshSequence = 0;
 let focusRequestSequence = 0;
 let activeFocusMode: FocusMode | null = null;
@@ -273,7 +273,6 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
   wireInterfaceControls(viewer, launchMarkers);
 
   void initializeIssTracker(viewer);
-  void refreshRoute(viewer);
   focusEarth(viewer);
 }
 
@@ -920,9 +919,17 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
   const launchSiteSelect = getSelect("launch-site");
   const targetSelect = getSelect("target");
   const routeForm = document.querySelector<HTMLFormElement>(".route-form");
+  const autoLaunchWindow = document.getElementById(
+    "auto-launch-window"
+  ) as HTMLInputElement | null;
+  const launchTime = document.getElementById("launch-time") as HTMLInputElement | null;
+
+  if (launchTime) {
+    launchTime.disabled = autoLaunchWindow?.checked ?? false;
+  }
 
   routeForm?.addEventListener("input", () => {
-    invalidateMissionConfirmation(viewer);
+    invalidateLaunchPlan(viewer);
   });
 
   routeTypeSelect?.addEventListener("change", () => {
@@ -930,28 +937,21 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
     if (targetSelect) {
       targetSelect.value = getDefaultTargetForRouteType(routeType);
     }
-
-    void refreshRoute(viewer);
   });
 
   launchSiteSelect?.addEventListener("change", () => {
     setSelectedMarker(launchMarkers, getSelectedLaunchSite().id);
-    void refreshRoute(viewer);
-  });
-
-  targetSelect?.addEventListener("change", () => {
-    void refreshRoute(viewer);
   });
 
   routeForm?.addEventListener("submit", (event) => {
     event.preventDefault();
-    missionInputsConfirmed = true;
-    void refreshRoute(viewer);
+    clearSelectedLaunch(viewer);
+    showLaunchWindowLoadingState();
+    void refreshLaunchSuggestions();
   });
 
-  document.getElementById("auto-launch-window")?.addEventListener("change", (event) => {
+  autoLaunchWindow?.addEventListener("change", (event) => {
     const input = event.currentTarget as HTMLInputElement;
-    const launchTime = document.getElementById("launch-time") as HTMLInputElement | null;
     if (launchTime) launchTime.disabled = input.checked;
   });
 
@@ -959,15 +959,10 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-launch-time]");
     if (!button?.dataset.launchTime) return;
 
-    const launchTime = document.getElementById("launch-time") as HTMLInputElement | null;
-    const autoWindow = document.getElementById("auto-launch-window") as HTMLInputElement | null;
-    invalidateMissionConfirmation(viewer);
-    if (launchTime) {
-      launchTime.value = toDateTimeLocalValue(new Date(button.dataset.launchTime));
-      launchTime.disabled = false;
-    }
-    if (autoWindow) autoWindow.checked = false;
-    void refreshRoute(viewer);
+    const departureTimeIso = button.dataset.launchTime;
+    selectedLaunchWindowIso = departureTimeIso;
+    setSelectedLaunchWindowButton(button);
+    void refreshSelectedLaunch(viewer, departureTimeIso);
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-cesium-action]").forEach((button) => {
@@ -993,62 +988,89 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
   });
 }
 
-async function refreshRoute(viewer: Viewer): Promise<void> {
+async function refreshLaunchSuggestions(): Promise<void> {
   const refreshSequence = ++routeRefreshSequence;
-  setText("route-status", "Updating orbital state and calculating route...");
 
   try {
-    const route = await getRoute({
-      routeType: readRouteType(),
-      launchSiteId: getSelectedLaunchSite().id,
-      targetId: readTargetId(),
-      departureTimeIso: readLaunchTime(),
-      autoSelectLaunchWindow: readAutoLaunchWindow(),
-      launchParameters: readLaunchParameters()
-    });
+    const route = await getConfiguredRoute();
 
     if (refreshSequence !== routeRefreshSequence) {
       return;
     }
 
-    updateRouteOutput(route);
-    if (missionInputsConfirmed) {
-      activeRoute = route;
-      drawRoute(viewer, route);
-      setFullRouteButtonEnabled(true);
-    } else {
-      activeRoute = null;
-      removeRouteEntities(viewer);
-      setFullRouteButtonEnabled(false);
-    }
+    updateLaunchWindowOutput(route);
   } catch (error) {
     if (refreshSequence !== routeRefreshSequence) {
       return;
     }
 
-    missionInputsConfirmed = false;
-    activeRoute = null;
-    removeRouteEntities(viewer);
-    setFullRouteButtonEnabled(false);
-    console.error("Unable to calculate route.", error);
-    setText(
-      "route-status",
-      error instanceof Error ? `Route unavailable: ${error.message}` : "Route unavailable"
-    );
+    console.error("Unable to calculate launch opportunities.", error);
+    showLaunchWindowErrorState();
   }
 }
 
-function invalidateMissionConfirmation(viewer: Viewer): void {
-  const hadConfirmedMission = missionInputsConfirmed;
-  missionInputsConfirmed = false;
+async function refreshSelectedLaunch(viewer: Viewer, departureTimeIso: string): Promise<void> {
+  const refreshSequence = ++routeRefreshSequence;
+  hideRouteOutput();
   activeRoute = null;
-  routeRefreshSequence += 1;
   removeRouteEntities(viewer);
   setFullRouteButtonEnabled(false);
 
-  if (hadConfirmedMission) {
-    setText("route-status", "Inputs changed — calculate launch to update the route.");
+  try {
+    const route = await getConfiguredRoute({
+      departureTimeIso,
+      autoSelectLaunchWindow: false
+    });
+
+    if (
+      refreshSequence !== routeRefreshSequence ||
+      selectedLaunchWindowIso !== departureTimeIso
+    ) {
+      return;
+    }
+
+    activeRoute = route;
+    updateRouteOutput(route);
+    showRouteOutput();
+    drawRoute(viewer, route);
+    setFullRouteButtonEnabled(true);
+  } catch (error) {
+    if (refreshSequence !== routeRefreshSequence) {
+      return;
+    }
+
+    selectedLaunchWindowIso = null;
+    setSelectedLaunchWindowButton(null);
+    console.error("Unable to calculate the selected launch profile.", error);
   }
+}
+
+function getConfiguredRoute(
+  overrides: { departureTimeIso?: string; autoSelectLaunchWindow?: boolean } = {}
+): Promise<RouteResult> {
+  return getRoute({
+    routeType: readRouteType(),
+    launchSiteId: getSelectedLaunchSite().id,
+    targetId: readTargetId(),
+    departureTimeIso: overrides.departureTimeIso ?? readLaunchTime(),
+    autoSelectLaunchWindow: overrides.autoSelectLaunchWindow ?? readAutoLaunchWindow(),
+    launchParameters: readLaunchParameters()
+  });
+}
+
+function invalidateLaunchPlan(viewer: Viewer): void {
+  clearSelectedLaunch(viewer);
+  hideLaunchWindows();
+}
+
+function clearSelectedLaunch(viewer: Viewer): void {
+  selectedLaunchWindowIso = null;
+  routeRefreshSequence += 1;
+  activeRoute = null;
+  setSelectedLaunchWindowButton(null);
+  hideRouteOutput();
+  removeRouteEntities(viewer);
+  setFullRouteButtonEnabled(false);
 }
 
 function setFullRouteButtonEnabled(enabled: boolean): void {
@@ -1225,8 +1247,6 @@ function updateRouteOutput(route: RouteResult): void {
       ? "Numerical 3-DOF ascent; proprietary guidance, weather, range safety, rendezvous phasing, and docking excluded"
       : "Conceptual visualization only"
   );
-  updateLaunchWindowOutput(route);
-
   const launchTimeInput = document.getElementById("launch-time") as HTMLInputElement | null;
   if (launchTimeInput && readAutoLaunchWindow()) {
     launchTimeInput.value = toDateTimeLocalValue(new Date(route.departureTimeIso));
@@ -2024,6 +2044,10 @@ function updateLaunchWindowOutput(route: RouteResult): void {
   const container = document.getElementById("launch-window-list");
   if (!container) return;
 
+  const section = document.getElementById("launch-windows");
+  if (section) section.hidden = false;
+  container.removeAttribute("aria-busy");
+
   if (route.launchWindows.length === 0) {
     container.replaceChildren(
       createTextElement("span", "No launch windows for this route.", "muted-copy")
@@ -2036,6 +2060,7 @@ function updateLaunchWindowOutput(route: RouteResult): void {
     button.type = "button";
     button.className = "launch-window-button";
     button.dataset.launchTime = window.departureTimeIso;
+    button.setAttribute("aria-pressed", "false");
     const time = createTextElement("strong", formatDateTime(window.departureTimeIso));
     const azimuth = createTextElement("span", `${window.launchAzimuthDegrees.toFixed(1)}° azimuth`);
     const detail = createTextElement(
@@ -2047,6 +2072,61 @@ function updateLaunchWindowOutput(route: RouteResult): void {
     return button;
   });
   container.replaceChildren(...buttons);
+}
+
+function showLaunchWindowLoadingState(): void {
+  const section = document.getElementById("launch-windows");
+  const container = document.getElementById("launch-window-list");
+  if (!section || !container) return;
+
+  section.hidden = false;
+  container.setAttribute("aria-busy", "true");
+  container.replaceChildren(
+    createTextElement("span", "Calculating plane crossings…", "muted-copy")
+  );
+}
+
+function showLaunchWindowErrorState(): void {
+  const section = document.getElementById("launch-windows");
+  const container = document.getElementById("launch-window-list");
+  if (!section || !container) return;
+
+  section.hidden = false;
+  container.removeAttribute("aria-busy");
+  container.replaceChildren(
+    createTextElement("span", "Launch opportunities unavailable.", "muted-copy")
+  );
+}
+
+function hideLaunchWindows(): void {
+  const section = document.getElementById("launch-windows");
+  const container = document.getElementById("launch-window-list");
+  if (section) section.hidden = true;
+  if (container) {
+    container.removeAttribute("aria-busy");
+    container.replaceChildren();
+  }
+}
+
+function setSelectedLaunchWindowButton(selectedButton: HTMLButtonElement | null): void {
+  const container = document.getElementById("launch-window-list");
+  if (!container) return;
+
+  container.querySelectorAll<HTMLButtonElement>("[data-launch-time]").forEach((button) => {
+    const isSelected = button === selectedButton;
+    button.classList.toggle("is-selected", isSelected);
+    button.setAttribute("aria-pressed", isSelected.toString());
+  });
+}
+
+function showRouteOutput(): void {
+  const output = document.getElementById("route-output");
+  if (output) output.hidden = false;
+}
+
+function hideRouteOutput(): void {
+  const output = document.getElementById("route-output");
+  if (output) output.hidden = true;
 }
 
 function createTextElement<K extends keyof HTMLElementTagNameMap>(

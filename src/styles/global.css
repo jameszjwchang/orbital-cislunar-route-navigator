@@ -499,6 +499,14 @@ h2 {
   border-top: 1px solid var(--line);
 }
 
+.launch-windows[hidden] {
+  display: none;
+}
+
+.route-output[hidden] {
+  display: none;
+}
+
 .section-heading {
   display: flex;
   align-items: flex-end;
@@ -526,6 +534,7 @@ h2 {
 }
 
 .launch-window-button {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 5px 12px;
@@ -534,6 +543,23 @@ h2 {
   padding: 10px 11px;
   text-align: left;
   text-transform: none;
+}
+
+.launch-window-button::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: transparent;
+  content: "";
+}
+
+.launch-window-button.is-selected {
+  border-color: rgba(88, 215, 255, 0.72);
+  background: rgba(88, 215, 255, 0.1);
+}
+
+.launch-window-button.is-selected::before {
+  background: var(--accent);
 }
 
 .launch-window-button strong {

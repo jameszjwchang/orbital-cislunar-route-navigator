@@ -19,9 +19,9 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
     </div>
 
     <div class="panel-heading">
-      <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> Mission control // OCN-01</p>
-      <h1 id="navigation-panel-title">Route Planner</h1>
-      <p class="panel-intro">Configure the ascent profile and model the next orbital intercept.</p>
+      <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> Mission control</p>
+      <h1 id="navigation-panel-title">Navigator</h1>
+      <p class="panel-intro">Supports navs to the ISS</p>
     </div>
   </header>
 
@@ -158,14 +158,18 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
     </button>
   </form>
 
-  <section class="launch-windows" aria-labelledby="launch-window-title">
+  <section
+    id="launch-windows"
+    class="launch-windows"
+    aria-labelledby="launch-window-title"
+    aria-live="polite"
+    hidden
+  >
     <div class="section-heading">
-      <span id="launch-window-title">Suggested ISS launch opportunities</span>
+      <span id="launch-window-title">Possible ISS launches</span>
       <small>Plane alignment only</small>
     </div>
-    <div id="launch-window-list" class="launch-window-list">
-      <span class="muted-copy">Calculating plane crossings…</span>
-    </div>
+    <div id="launch-window-list" class="launch-window-list"></div>
   </section>
 
   <div class="camera-actions" aria-label="Camera controls">
@@ -186,7 +190,13 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
     </div>
   </section>
 
-  <section class="route-output" aria-label="Calculated route output" aria-live="polite">
+  <section
+    id="route-output"
+    class="route-output"
+    aria-label="Calculated route output"
+    aria-live="polite"
+    hidden
+  >
     <div class="result-metric">
       <span>Route status</span>
       <strong id="route-status">Loading current ISS orbital data...</strong>
