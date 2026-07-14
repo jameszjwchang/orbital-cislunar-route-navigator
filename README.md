@@ -37,16 +37,23 @@ preliminary route. It will not be launch guidance or a docking-quality trajector
   Standard Atmosphere, drag, altitude-dependent thrust and specific impulse,
   propellant depletion, staging, fairing separation, acceleration/Max-Q throttle
   limits, an upper-stage coast, restart, and circularization.
+- A pad-level thrust-to-weight preflight check rejects configurations that cannot
+  lift off. Any failed ascent now terminates the route: no ISS transfer or
+  alternative orbital paths are generated for an infeasible vehicle.
 - Falcon 9 is the editable default. Public SpaceX values are used for dimensions,
   propellant type, and published thrust. Stage masses and unreported performance
   values use explicitly labeled public engineering estimates and are not presented
   as certified SpaceX data.
 - The ascent reports propellant use, remaining propellant, burn/staging times,
   insertion altitude and speed, osculating perigee/apogee/inclination, peak proper
-  acceleration, peak dynamic pressure, peak Mach, and approximate gravity/drag losses.
+  acceleration, peak dynamic pressure, peak Mach within the modeled atmosphere,
+  and approximate gravity/drag losses.
 - The parking-orbit-to-ISS leg remains an analytical Hohmann-style demonstration.
   Its departure phase is not yet connected continuously to the achieved ascent
   endpoint; rendezvous phasing is the next major dynamics task.
+- The displayed segment time is the sum of numerical ascent and the ideal
+  half-Hohmann transfer. It is not launch-to-docking mission elapsed time;
+  rendezvous phasing, proximity operations, and docking duration are excluded.
 - The Earth-to-Moon route remains a clearly labeled visual mock.
 - Automated numerical tests cover standard-atmosphere reference values, ISS plane
   crossings, staged ascent, stable-orbit criteria, numerical state finiteness,

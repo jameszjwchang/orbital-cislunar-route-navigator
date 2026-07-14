@@ -1,4 +1,4 @@
-import { propagateIssState, type IssOmmRecord } from "./issEphemeris";
+import { createIssSnapshot, propagateIssState, type IssOmmRecord } from "./issEphemeris";
 import { buildIssTransferRoute } from "./issTransfer";
 import { simulateLaunchAscent } from "./launchAscent";
 import { findIssLaunchWindows, getLaunchSiteInertialState } from "./launchWindows";
@@ -40,6 +40,25 @@ export function buildIssGroundLaunchRoute(
     targetOrbitNormal,
     request.launchParameters
   );
+  if (!ascent.summary.success) {
+    const targetSnapshot = createIssSnapshot(omm, selectedDeparture);
+
+    return {
+      ...launchRequest,
+      id: `iss-ground-launch-${selectedDeparture.toISOString()}`,
+      targetName: targetSnapshot.name,
+      legs: [ascent.leg],
+      metrics: ascent.leg.metrics,
+      assumptions: ascent.leg.assumptions,
+      targetSnapshot,
+      targetTrajectory: [],
+      launchWindows,
+      launchSummary: ascent.summary,
+      alternativeLaunchTrajectories: [],
+      generatedAtIso: new Date().toISOString()
+    };
+  }
+
   const transfer = buildIssTransferRoute(omm, {
     ...launchRequest,
     departureTimeIso: ascent.insertionState.timestampIso
@@ -102,7 +121,7 @@ function buildAlternatives(
 
       return {
         window,
-        trajectory: ascent.leg.trajectory,
+        trajectory: ascent.summary.success ? ascent.leg.trajectory : [],
         success: ascent.summary.success
       };
     });

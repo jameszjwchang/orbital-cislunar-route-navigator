@@ -29,9 +29,8 @@ export function getStandardAtmosphere(geometricAltitudeMeters: number): Atmosphe
       temperatureKelvin: 186.946,
       pressurePascals: 0,
       densityKilogramsPerCubicMeter: 0,
-      speedOfSoundMetersPerSecond: Math.sqrt(
-        HEAT_CAPACITY_RATIO * SPECIFIC_GAS_CONSTANT_AIR * 186.946
-      )
+      // Mach number is not defined once this simplified model has no medium.
+      speedOfSoundMetersPerSecond: 0
     };
   }
 

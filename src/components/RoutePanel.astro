@@ -166,8 +166,8 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
     hidden
   >
     <div class="section-heading">
-      <span id="launch-window-title">Possible ISS launches</span>
-      <small>Plane alignment only</small>
+      <span id="launch-window-title">ISS plane crossings</span>
+      <small>Vehicle-screened</small>
     </div>
     <div id="launch-window-list" class="launch-window-list"></div>
   </section>
@@ -206,8 +206,12 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
       <strong id="departure-time">--</strong>
     </div>
     <div class="result-metric">
-      <span>Total modeled time</span>
+      <span>Modeled segment time (not docking)</span>
       <strong id="estimated-travel-time">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>Initial liftoff thrust / weight</span>
+      <strong id="liftoff-margin">--</strong>
     </div>
     <div class="result-metric">
       <span>Ground-to-orbit result</span>
@@ -218,11 +222,11 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
       <strong id="insertion-orbit">--</strong>
     </div>
     <div class="result-metric">
-      <span>Initial mass / propellant used / remaining</span>
+      <span>Propellant capacity / used / remaining</span>
       <strong id="propellant-use">--</strong>
     </div>
     <div class="result-metric">
-      <span>Peak acceleration / Max-Q / Mach</span>
+      <span>Peak acceleration / peak Q / atmospheric Mach</span>
       <strong id="ascent-environment">--</strong>
     </div>
     <div class="result-metric">
@@ -234,11 +238,11 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
       <strong id="route-distance">--</strong>
     </div>
     <div class="result-metric">
-      <span>ISS altitude at transfer epoch</span>
+      <span>ISS altitude at ideal-transfer start</span>
       <strong id="target-altitude">--</strong>
     </div>
     <div class="result-metric">
-      <span>ISS speed at transfer epoch</span>
+      <span>ISS speed at ideal-transfer start</span>
       <strong id="target-speed">--</strong>
     </div>
     <div class="result-metric">

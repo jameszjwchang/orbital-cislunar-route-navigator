@@ -448,6 +448,15 @@ h2 {
   line-height: 1.5;
 }
 
+.feasibility-warning {
+  border: 1px solid rgba(255, 132, 102, 0.42);
+  background: rgba(255, 88, 64, 0.1);
+  color: #ffd1c7;
+  padding: 11px;
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+
 .calculate-button {
   position: relative;
   display: flex;
@@ -666,7 +675,7 @@ h2 {
 .route-output::before {
   margin-bottom: 10px;
   color: var(--text);
-  content: "FLIGHT TELEMETRY";
+  content: "MODEL OUTPUT";
   font-size: 0.64rem;
   font-weight: 700;
   letter-spacing: 0.1em;

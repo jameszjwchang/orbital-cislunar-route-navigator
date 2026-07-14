@@ -77,10 +77,23 @@ export function simulateLaunchAscent(
   const trajectory: TrajectoryPoint[] = [];
   const dt = parameters.integrationTimeStepSeconds;
   const normal = normalize(targetOrbitNormal);
+  const initialGravityMetersPerSecondSquared =
+    EARTH_GRAVITATIONAL_PARAMETER_M3_PER_S2 / magnitude(initialPositionMeters) ** 2;
+  const initialThrustToWeightRatio =
+    parameters.stage1.thrustSeaLevelNewtons /
+    (initialMass * initialGravityMetersPerSecondSquared);
+  const liftoffCapable = initialThrustToWeightRatio > 1;
 
-  pushTrajectoryPoint(trajectory, numeric, departure, elapsed, "Liftoff", null);
+  pushTrajectoryPoint(
+    trajectory,
+    numeric,
+    departure,
+    elapsed,
+    liftoffCapable ? "Liftoff" : "Launch pad — insufficient thrust for liftoff",
+    null
+  );
 
-  while (elapsed < MAXIMUM_SIMULATION_SECONDS) {
+  while (liftoffCapable && elapsed < MAXIMUM_SIMULATION_SECONDS) {
     const stage = stageIndex === 1 ? parameters.stage1 : parameters.stage2;
     const engineOn = stageIndex === 1 || upperStagePhase !== "coast";
     const guidanceMode = upperStagePhase === "circularization-burn"
@@ -105,7 +118,8 @@ export function simulateLaunchAscent(
     const step = engineOn
       ? Math.min(phaseStep, stagePropellant / Math.max(-derivative.massRate, 1e-9))
       : phaseStep;
-    numeric = rk4Step(
+    const massBeforeStep = numeric.mass;
+    const integratedState = rk4Step(
       numeric,
       elapsed,
       step,
@@ -118,8 +132,12 @@ export function simulateLaunchAscent(
       guidanceMode
     );
     const burned = engineOn
-      ? Math.min(stagePropellant, -derivative.massRate * step)
+      ? Math.min(stagePropellant, Math.max(0, massBeforeStep - integratedState.mass))
       : 0;
+    numeric = {
+      ...integratedState,
+      mass: massBeforeStep - burned
+    };
     stagePropellant -= burned;
     consumed += burned;
     elapsed += step;
@@ -211,7 +229,9 @@ export function simulateLaunchAscent(
     }
   }
 
-  pushTrajectoryPoint(trajectory, numeric, departure, elapsed, "Engine cutoff", null);
+  if (liftoffCapable) {
+    pushTrajectoryPoint(trajectory, numeric, departure, elapsed, "Engine cutoff", null);
+  }
   const orbit = getOsculatingOrbit(numeric.position, numeric.velocity);
   const insertionAltitude = magnitude(numeric.position) - EARTH_RADIUS_METERS;
   const insertionSpeed = magnitude(numeric.velocity);
@@ -219,11 +239,22 @@ export function simulateLaunchAscent(
   const success =
     orbit.perigeeAltitudeMeters >= parameters.targetParkingAltitudeMeters - targetTolerance &&
     orbit.apogeeAltitudeMeters >= parameters.targetParkingAltitudeMeters - targetTolerance;
-  const propellantRemaining = Math.max(stagePropellant, 0);
+  const totalPropellantCapacity =
+    parameters.stage1.propellantMassKilograms + parameters.stage2.propellantMassKilograms;
+  const propellantRemaining = Math.max(totalPropellantCapacity - consumed, 0);
+  const failureReason = success
+    ? null
+    : liftoffCapable
+      ? "parking-orbit-not-achieved"
+      : "insufficient-liftoff-thrust";
   const summary: LaunchSimulationSummary = {
     vehicleName: "Falcon 9 Block 5 (public-data educational model)",
+    liftoffCapable,
+    initialThrustToWeightRatio,
+    failureReason,
     initialMassKilograms: initialMass,
     finalMassKilograms: numeric.mass,
+    totalPropellantCapacityKilograms: totalPropellantCapacity,
     propellantConsumedKilograms: consumed,
     propellantRemainingKilograms: propellantRemaining,
     stage1BurnTimeSeconds: stage1BurnTime,
@@ -242,7 +273,9 @@ export function simulateLaunchAscent(
     success,
     warning: success
       ? null
-      : "The selected vehicle and guidance inputs did not achieve the requested stable parking orbit."
+      : liftoffCapable
+        ? "The selected vehicle and guidance inputs did not achieve the requested stable parking orbit."
+        : `No liftoff: initial thrust-to-weight ratio is ${initialThrustToWeightRatio.toFixed(3)}; it must exceed 1.000.`
   };
   const distanceMeters = sumPathLength(trajectory.map((point) => point.positionMeters));
   const insertionState: StateVector = {

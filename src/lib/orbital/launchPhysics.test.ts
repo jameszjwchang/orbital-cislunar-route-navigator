@@ -17,6 +17,7 @@ describe("1976 standard atmosphere", () => {
   it("matches standard sea-level and 11 km properties", () => {
     const seaLevel = getStandardAtmosphere(0);
     const elevenKm = getStandardAtmosphere(11_000);
+    const vacuum = getStandardAtmosphere(100_000);
 
     expect(seaLevel.temperatureKelvin).toBeCloseTo(288.15, 2);
     expect(seaLevel.pressurePascals).toBeCloseTo(101_325, 0);
@@ -24,6 +25,8 @@ describe("1976 standard atmosphere", () => {
     expect(elevenKm.temperatureKelvin).toBeCloseTo(216.77, 1);
     expect(elevenKm.pressurePascals).toBeGreaterThan(22_600);
     expect(elevenKm.pressurePascals).toBeLessThan(22_800);
+    expect(vacuum.densityKilogramsPerCubicMeter).toBe(0);
+    expect(vacuum.speedOfSoundMetersPerSecond).toBe(0);
   });
 });
 
@@ -59,9 +62,18 @@ describe("Falcon 9 educational ascent", () => {
     expect(result.summary.stage1BurnTimeSeconds).toBeLessThan(175);
     expect(result.summary.propellantConsumedKilograms).toBeGreaterThan(450_000);
     expect(result.summary.peakDynamicPressurePascals).toBeGreaterThan(5_000);
+    expect(result.summary.peakMach).toBeGreaterThan(5);
+    expect(result.summary.peakMach).toBeLessThan(25);
     expect(result.summary.peakProperAccelerationG).toBeLessThan(4.2);
     expect(result.summary.insertionAltitudeMeters).toBeGreaterThan(100_000);
+    expect(result.summary.liftoffCapable).toBe(true);
+    expect(result.summary.initialThrustToWeightRatio).toBeGreaterThan(1);
     expect(result.summary.success).toBe(true);
+    expect(result.summary.failureReason).toBeNull();
+    expect(
+      result.summary.propellantConsumedKilograms +
+        result.summary.propellantRemainingKilograms
+    ).toBeCloseTo(result.summary.totalPropellantCapacityKilograms, 6);
     expect(result.summary.achievedPerigeeAltitudeMeters).toBeGreaterThan(190_000);
     expect(result.summary.achievedApogeeAltitudeMeters).toBeLessThan(350_000);
     expect(result.summary.achievedInclinationDegrees).toBeCloseTo(Number(omm.INCLINATION), 0);
@@ -134,5 +146,38 @@ describe("Falcon 9 educational ascent", () => {
     )).toBeCloseTo(6_378_137, 0);
     expect(route.metrics.propellantKilograms).toBeGreaterThan(500_000);
     expect(route.metrics.peakProperAccelerationG).toBeLessThanOrEqual(4.01);
+  });
+
+  it("rejects an overweight vehicle at the pad and creates no orbital route", () => {
+    const impossibleParameters = {
+      ...DEFAULT_FALCON_9_PARAMETERS,
+      payloadMassKilograms: 120_000_000
+    };
+    const route = buildIssGroundLaunchRoute(omm, {
+      routeType: "earth-to-orbit",
+      launchSiteId: site.id,
+      targetId: "iss",
+      departureTimeIso: searchStart.toISOString(),
+      autoSelectLaunchWindow: true,
+      launchParameters: impossibleParameters
+    });
+    const launch = route.launchSummary;
+
+    expect(launch).not.toBeNull();
+    expect(launch?.liftoffCapable).toBe(false);
+    expect(launch?.initialThrustToWeightRatio).toBeLessThan(1);
+    expect(launch?.failureReason).toBe("insufficient-liftoff-thrust");
+    expect(launch?.propellantConsumedKilograms).toBe(0);
+    expect(launch?.propellantRemainingKilograms).toBe(
+      launch?.totalPropellantCapacityKilograms
+    );
+    expect(launch?.finalMassKilograms).toBe(launch?.initialMassKilograms);
+    expect(route.legs).toHaveLength(1);
+    expect(route.legs[0].type).toBe("launch-ascent");
+    expect(route.legs[0].trajectory).toHaveLength(1);
+    expect(route.metrics.durationSeconds).toBe(0);
+    expect(route.metrics.deltaVMetersPerSecond).toBeNull();
+    expect(route.targetTrajectory).toHaveLength(0);
+    expect(route.alternativeLaunchTrajectories).toHaveLength(0);
   });
 });

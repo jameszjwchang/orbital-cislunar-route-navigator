@@ -1032,8 +1032,10 @@ async function refreshSelectedLaunch(viewer: Viewer, departureTimeIso: string): 
     activeRoute = route;
     updateRouteOutput(route);
     showRouteOutput();
-    drawRoute(viewer, route);
-    setFullRouteButtonEnabled(true);
+    if (route.launchSummary?.success !== false) {
+      drawRoute(viewer, route);
+      setFullRouteButtonEnabled(true);
+    }
   } catch (error) {
     if (refreshSequence !== routeRefreshSequence) {
       return;
@@ -1084,6 +1086,10 @@ function setFullRouteButtonEnabled(enabled: boolean): void {
 
 function drawRoute(viewer: Viewer, route: RouteResult): void {
   removeRouteEntities(viewer);
+
+  if (route.launchSummary?.success === false) {
+    return;
+  }
 
   route.legs.forEach((leg, index) => {
     const positions = getLegPositions(viewer, route, leg.trajectory);
@@ -1173,17 +1179,35 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
 
 function updateRouteOutput(route: RouteResult): void {
   const target = route.targetSnapshot;
+  const launch = route.launchSummary;
 
   setText(
     "route-status",
     target
-      ? route.launchSummary?.success
-        ? "Ground launch reaches parking orbit; ISS transfer remains analytical"
-        : "Launch inputs do not reach a stable parking orbit"
+      ? launch?.success
+        ? "Parking orbit reached; ideal ISS transfer is analytical and discontinuous"
+        : launch?.warning ?? "Launch inputs do not reach a stable parking orbit"
       : "Conceptual Moon route"
   );
   setText("departure-time", formatDateTime(route.departureTimeIso));
-  setText("estimated-travel-time", formatDuration(route.metrics.durationSeconds));
+  const ascentDuration = route.legs.find((leg) => leg.type === "launch-ascent")?.metrics.durationSeconds;
+  const transferDuration = route.legs.find((leg) => leg.type === "transfer")?.metrics.durationSeconds;
+  setText(
+    "estimated-travel-time",
+    ascentDuration !== undefined && transferDuration !== undefined
+      ? `${formatDuration(route.metrics.durationSeconds)} (${formatDuration(
+          ascentDuration
+        )} ascent + ${formatDuration(transferDuration)} ideal transfer)`
+      : formatDuration(route.metrics.durationSeconds)
+  );
+  setText(
+    "liftoff-margin",
+    launch
+      ? `${launch.initialThrustToWeightRatio.toFixed(3)} (${formatMass(
+          launch.initialMassKilograms
+        )} gross mass; must exceed 1.000)`
+      : "Unavailable"
+  );
   setText(
     "delta-v",
     route.metrics.deltaVMetersPerSecond === null
@@ -1191,27 +1215,28 @@ function updateRouteOutput(route: RouteResult): void {
       : `${route.metrics.deltaVMetersPerSecond.toFixed(1)} m/s`
   );
   setText("route-distance", formatDistance(route.metrics.distanceMeters));
-  const launch = route.launchSummary;
   setText(
     "launch-result",
     launch
-      ? `${launch.success ? "Stable orbit reached" : "Orbit not reached"}; ${formatDuration(
-          launch.stage1BurnTimeSeconds + launch.stage2BurnTimeSeconds
-        )} powered; staging at T+${formatDuration(launch.stagingTimeSeconds)}`
+      ? !launch.liftoffCapable
+        ? "No liftoff; thrust is less than vehicle weight"
+        : `${launch.success ? "Stable orbit reached" : "Orbit not reached"}; ${formatDuration(
+            launch.stage1BurnTimeSeconds + launch.stage2BurnTimeSeconds
+          )} powered; staging at T+${formatDuration(launch.stagingTimeSeconds)}`
       : "Unavailable"
   );
   setText(
     "insertion-orbit",
-    launch
+    launch?.success
       ? `${formatKilometers(launch.achievedPerigeeAltitudeMeters)} × ${formatKilometers(
           launch.achievedApogeeAltitudeMeters
         )}, ${launch.achievedInclinationDegrees.toFixed(2)}° inclination`
-      : "Unavailable"
+      : "Not reached"
   );
   setText(
     "propellant-use",
     launch
-      ? `${formatMass(launch.initialMassKilograms)} / ${formatMass(
+      ? `${formatMass(launch.totalPropellantCapacityKilograms)} / ${formatMass(
           launch.propellantConsumedKilograms
         )} / ${formatMass(
           launch.propellantRemainingKilograms
@@ -1220,11 +1245,13 @@ function updateRouteOutput(route: RouteResult): void {
   );
   setText(
     "ascent-environment",
-    launch
+    launch?.liftoffCapable
       ? `${launch.peakProperAccelerationG.toFixed(2)} g / ${(
           launch.peakDynamicPressurePascals / 1_000
         ).toFixed(1)} kPa / Mach ${launch.peakMach.toFixed(1)}`
-      : "Unavailable"
+      : launch
+        ? "Not applicable — no liftoff"
+        : "Unavailable"
   );
   setText(
     "target-altitude",
@@ -1926,8 +1953,9 @@ function formatDuration(durationSeconds: number): string {
     return "Unavailable";
   }
 
-  const minutes = Math.floor(durationSeconds / 60);
-  const seconds = Math.round(durationSeconds % 60);
+  const roundedSeconds = Math.round(durationSeconds);
+  const minutes = Math.floor(roundedSeconds / 60);
+  const seconds = roundedSeconds % 60;
 
   return `${minutes} min ${seconds.toString().padStart(2, "0")} s`;
 }
@@ -2047,6 +2075,15 @@ function updateLaunchWindowOutput(route: RouteResult): void {
   const section = document.getElementById("launch-windows");
   if (section) section.hidden = false;
   container.removeAttribute("aria-busy");
+
+  if (route.launchSummary?.success === false) {
+    const launch = route.launchSummary;
+    const message = launch.liftoffCapable
+      ? launch.warning ?? "The selected vehicle cannot reach the requested parking orbit."
+      : `${launch.warning} Gross mass is ${formatMass(launch.initialMassKilograms)}; no ascent or orbital route was generated.`;
+    container.replaceChildren(createTextElement("div", message, "feasibility-warning"));
+    return;
+  }
 
   if (route.launchWindows.length === 0) {
     container.replaceChildren(

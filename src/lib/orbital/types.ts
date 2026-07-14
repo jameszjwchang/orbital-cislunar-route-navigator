@@ -83,8 +83,12 @@ export interface LaunchWindowSuggestion {
 
 export interface LaunchSimulationSummary {
   vehicleName: string;
+  liftoffCapable: boolean;
+  initialThrustToWeightRatio: number;
+  failureReason: "insufficient-liftoff-thrust" | "parking-orbit-not-achieved" | null;
   initialMassKilograms: number;
   finalMassKilograms: number;
+  totalPropellantCapacityKilograms: number;
   propellantConsumedKilograms: number;
   propellantRemainingKilograms: number;
   stage1BurnTimeSeconds: number;
