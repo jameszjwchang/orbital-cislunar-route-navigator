@@ -121,6 +121,7 @@ const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
 
 let activeRoute: RouteResult | null = null;
 let liveIssEntity: Entity | null = null;
+let missionInputsConfirmed = false;
 let routeRefreshSequence = 0;
 let focusRequestSequence = 0;
 let activeFocusMode: FocusMode | null = null;
@@ -920,6 +921,10 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
   const targetSelect = getSelect("target");
   const routeForm = document.querySelector<HTMLFormElement>(".route-form");
 
+  routeForm?.addEventListener("input", () => {
+    invalidateMissionConfirmation(viewer);
+  });
+
   routeTypeSelect?.addEventListener("change", () => {
     const routeType = readRouteType();
     if (targetSelect) {
@@ -940,6 +945,7 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
 
   routeForm?.addEventListener("submit", (event) => {
     event.preventDefault();
+    missionInputsConfirmed = true;
     void refreshRoute(viewer);
   });
 
@@ -955,6 +961,7 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
 
     const launchTime = document.getElementById("launch-time") as HTMLInputElement | null;
     const autoWindow = document.getElementById("auto-launch-window") as HTMLInputElement | null;
+    invalidateMissionConfirmation(viewer);
     if (launchTime) {
       launchTime.value = toDateTimeLocalValue(new Date(button.dataset.launchTime));
       launchTime.disabled = false;
@@ -1004,15 +1011,52 @@ async function refreshRoute(viewer: Viewer): Promise<void> {
       return;
     }
 
-    activeRoute = route;
     updateRouteOutput(route);
-    drawRoute(viewer, route);
+    if (missionInputsConfirmed) {
+      activeRoute = route;
+      drawRoute(viewer, route);
+      setFullRouteButtonEnabled(true);
+    } else {
+      activeRoute = null;
+      removeRouteEntities(viewer);
+      setFullRouteButtonEnabled(false);
+    }
   } catch (error) {
+    if (refreshSequence !== routeRefreshSequence) {
+      return;
+    }
+
+    missionInputsConfirmed = false;
+    activeRoute = null;
+    removeRouteEntities(viewer);
+    setFullRouteButtonEnabled(false);
     console.error("Unable to calculate route.", error);
     setText(
       "route-status",
       error instanceof Error ? `Route unavailable: ${error.message}` : "Route unavailable"
     );
+  }
+}
+
+function invalidateMissionConfirmation(viewer: Viewer): void {
+  const hadConfirmedMission = missionInputsConfirmed;
+  missionInputsConfirmed = false;
+  activeRoute = null;
+  routeRefreshSequence += 1;
+  removeRouteEntities(viewer);
+  setFullRouteButtonEnabled(false);
+
+  if (hadConfirmedMission) {
+    setText("route-status", "Inputs changed — calculate launch to update the route.");
+  }
+}
+
+function setFullRouteButtonEnabled(enabled: boolean): void {
+  const button = document.querySelector<HTMLButtonElement>(
+    '[data-cesium-action="show-full-route"]'
+  );
+  if (button) {
+    button.disabled = !enabled;
   }
 }
 
@@ -1201,6 +1245,8 @@ function removeRouteEntities(viewer: Viewer): void {
       viewer.entities.remove(entity);
     }
   }
+
+  viewer.scene.requestRender();
 }
 
 function setSelectedMarker(markers: Map<string, Entity>, selectedSiteId: string): void {
@@ -1655,13 +1701,13 @@ function focusIss(viewer: Viewer): void {
 }
 
 function showFullRoute(viewer: Viewer): void {
-  releaseFocus(viewer);
-  applyCislunarZoomLimits(viewer);
-
   const route = activeRoute;
   if (!route) {
     return;
   }
+
+  releaseFocus(viewer);
+  applyCislunarZoomLimits(viewer);
   const routePositions = getRoutePositions(viewer, route);
   if (routePositions.length < 2) {
     return;

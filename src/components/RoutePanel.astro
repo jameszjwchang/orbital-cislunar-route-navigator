@@ -79,11 +79,11 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
     <div class="parameter-grid">
       <label class="field-group" for="payload-mass">
         <span>Cargo mass (kg)</span>
-        <input id="payload-mass" type="number" min="1" step="100" value={f9.payloadMassKilograms} />
+        <input id="payload-mass" type="number" min="1" step="any" value={f9.payloadMassKilograms} />
       </label>
       <label class="field-group" for="parking-altitude">
         <span>Parking altitude (km)</span>
-        <input id="parking-altitude" type="number" min="140" max="1000" step="10" value={f9.targetParkingAltitudeMeters / 1000} />
+        <input id="parking-altitude" type="number" min="140" max="1000" step="any" value={f9.targetParkingAltitudeMeters / 1000} />
       </label>
     </div>
 
@@ -95,59 +95,59 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
       <div class="parameter-grid">
         <label class="field-group" for="stage1-propellant">
           <span>Stage 1 propellant (kg, estimated)</span>
-          <input id="stage1-propellant" type="number" min="1" step="100" value={f9.stage1.propellantMassKilograms} />
+          <input id="stage1-propellant" type="number" min="1" step="any" value={f9.stage1.propellantMassKilograms} />
         </label>
         <label class="field-group" for="stage1-dry-mass">
           <span>Stage 1 dry (kg, estimated)</span>
-          <input id="stage1-dry-mass" type="number" min="1" step="100" value={f9.stage1.dryMassKilograms} />
+          <input id="stage1-dry-mass" type="number" min="1" step="any" value={f9.stage1.dryMassKilograms} />
         </label>
         <label class="field-group" for="stage2-propellant">
           <span>Stage 2 propellant (kg, estimated)</span>
-          <input id="stage2-propellant" type="number" min="1" step="100" value={f9.stage2.propellantMassKilograms} />
+          <input id="stage2-propellant" type="number" min="1" step="any" value={f9.stage2.propellantMassKilograms} />
         </label>
         <label class="field-group" for="stage2-dry-mass">
           <span>Stage 2 dry (kg, estimated)</span>
-          <input id="stage2-dry-mass" type="number" min="1" step="100" value={f9.stage2.dryMassKilograms} />
+          <input id="stage2-dry-mass" type="number" min="1" step="any" value={f9.stage2.dryMassKilograms} />
         </label>
         <label class="field-group" for="fairing-mass">
           <span>Fairing mass (kg, estimated)</span>
-          <input id="fairing-mass" type="number" min="1" step="100" value={f9.fairingMassKilograms} />
+          <input id="fairing-mass" type="number" min="1" step="any" value={f9.fairingMassKilograms} />
         </label>
         <label class="field-group" for="reference-area">
           <span>Reference area (m²)</span>
-          <input id="reference-area" type="number" min="0.1" step="0.1" value={f9.referenceAreaSquareMeters.toFixed(2)} />
+          <input id="reference-area" type="number" min="0.1" step="any" value={f9.referenceAreaSquareMeters.toFixed(2)} />
         </label>
         <label class="field-group" for="drag-coefficient">
           <span>Drag coefficient</span>
-          <input id="drag-coefficient" type="number" min="0.01" step="0.01" value={f9.dragCoefficient} />
+          <input id="drag-coefficient" type="number" min="0.01" step="any" value={f9.dragCoefficient} />
         </label>
         <label class="field-group" for="max-acceleration">
           <span>Acceleration limit (g)</span>
-          <input id="max-acceleration" type="number" min="1" step="0.1" value={f9.maximumProperAccelerationG} />
+          <input id="max-acceleration" type="number" min="1" step="any" value={f9.maximumProperAccelerationG} />
         </label>
         <label class="field-group" for="max-dynamic-pressure">
           <span>Max-Q target (kPa)</span>
-          <input id="max-dynamic-pressure" type="number" min="1" step="1" value={f9.maximumDynamicPressurePascals / 1000} />
+          <input id="max-dynamic-pressure" type="number" min="1" step="any" value={f9.maximumDynamicPressurePascals / 1000} />
         </label>
         <label class="field-group" for="integration-step">
           <span>Integrator step (s)</span>
-          <input id="integration-step" type="number" min="0.1" max="2" step="0.1" value={f9.integrationTimeStepSeconds} />
+          <input id="integration-step" type="number" min="0.1" max="2" step="any" value={f9.integrationTimeStepSeconds} />
         </label>
         <label class="field-group" for="stage1-thrust">
           <span>Stage 1 sea-level thrust (kN, published)</span>
-          <input id="stage1-thrust" type="number" min="1" step="1" value={f9.stage1.thrustSeaLevelNewtons / 1000} />
+          <input id="stage1-thrust" type="number" min="1" step="any" value={f9.stage1.thrustSeaLevelNewtons / 1000} />
         </label>
         <label class="field-group" for="stage1-isp">
           <span>Stage 1 sea-level Isp (s, estimated)</span>
-          <input id="stage1-isp" type="number" min="1" step="1" value={f9.stage1.specificImpulseSeaLevelSeconds} />
+          <input id="stage1-isp" type="number" min="1" step="any" value={f9.stage1.specificImpulseSeaLevelSeconds} />
         </label>
         <label class="field-group" for="stage2-thrust">
           <span>Stage 2 vacuum thrust (kN, published)</span>
-          <input id="stage2-thrust" type="number" min="1" step="1" value={f9.stage2.thrustVacuumNewtons / 1000} />
+          <input id="stage2-thrust" type="number" min="1" step="any" value={f9.stage2.thrustVacuumNewtons / 1000} />
         </label>
         <label class="field-group" for="stage2-isp">
           <span>Stage 2 vacuum Isp (s, estimated)</span>
-          <input id="stage2-isp" type="number" min="1" step="1" value={f9.stage2.specificImpulseVacuumSeconds} />
+          <input id="stage2-isp" type="number" min="1" step="any" value={f9.stage2.specificImpulseVacuumSeconds} />
         </label>
       </div>
     </details>
@@ -172,7 +172,7 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
     <button type="button" data-cesium-action="focus-earth">Focus Earth</button>
     <button type="button" data-cesium-action="focus-iss" disabled>Focus ISS</button>
     <button type="button" data-cesium-action="focus-moon">Focus Moon</button>
-    <button type="button" data-cesium-action="show-full-route">Show Full Route</button>
+    <button type="button" data-cesium-action="show-full-route" disabled>Show Full Route</button>
   </div>
 
   <section class="iss-tracking" aria-label="ISS live tracking legend">
