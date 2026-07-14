@@ -72,10 +72,10 @@ const TARGET_ENTITY_ID = "active-target";
 const ALTERNATIVE_ROUTE_ENTITY_PREFIX = "alternative-launch-";
 const ISS_LIVE_ENTITY_ID = "iss-live";
 const ISS_PAST_TRAIL_ENTITY_PREFIX = "iss-live-past-";
-const ISS_FUTURE_TRAIL_ENTITY_ID = "iss-live-future";
+const ISS_FUTURE_TRAIL_ENTITY_PREFIX = "iss-live-future-";
 const ISS_TRACKING_WINDOW_SECONDS = 30 * 60;
 const ISS_TRACKING_SAMPLE_COUNT = 121;
-const ISS_PAST_TRAIL_SEGMENT_COUNT = 15;
+const ISS_TRAIL_SEGMENT_COUNT = 60;
 const ISS_TRACKING_REFRESH_INTERVAL_MS = 60_000;
 const ISS_PULSE_RENDER_INTERVAL_MS = 125;
 const ISS_PULSE_PERIOD_MS = 4_000;
@@ -1272,42 +1272,19 @@ function drawIssTracker(
 ): void {
   removeIssTrackerEntities(viewer);
 
-  const pastPositions = past.map(statePositionToFixedCartesian);
-  const pointsPerSegment = Math.max(
-    2,
-    Math.ceil((pastPositions.length - 1) / ISS_PAST_TRAIL_SEGMENT_COUNT)
-  );
-
-  for (let startIndex = 0, segmentIndex = 0; startIndex < pastPositions.length - 1; ) {
-    const endIndex = Math.min(startIndex + pointsPerSegment, pastPositions.length - 1);
-    const progress = endIndex / (pastPositions.length - 1);
-
-    viewer.entities.add({
-      id: `${ISS_PAST_TRAIL_ENTITY_PREFIX}${segmentIndex}`,
-      name: "ISS previous 30 minutes",
-      polyline: {
-        positions: pastPositions.slice(startIndex, endIndex + 1),
-        width: 3.5,
-        material: Color.WHITE.withAlpha(lerp(0.08, 0.88, progress))
-      }
-    });
-
-    startIndex = endIndex;
-    segmentIndex += 1;
-  }
-
-  viewer.entities.add({
-    id: ISS_FUTURE_TRAIL_ENTITY_ID,
+  addFadingIssTrail(viewer, past.map(statePositionToFixedCartesian), {
+    entityPrefix: ISS_PAST_TRAIL_ENTITY_PREFIX,
+    name: "ISS previous 30 minutes",
+    opacityAtStart: 0,
+    opacityAtEnd: 1,
+    dashed: false
+  });
+  addFadingIssTrail(viewer, future.map(statePositionToFixedCartesian), {
+    entityPrefix: ISS_FUTURE_TRAIL_ENTITY_PREFIX,
     name: "ISS projected next 30 minutes",
-    polyline: {
-      positions: future.map(statePositionToFixedCartesian),
-      width: 3.5,
-      material: new PolylineDashMaterialProperty({
-        color: Color.WHITE.withAlpha(0.82),
-        dashLength: 12,
-        dashPattern: 0x1111
-      })
-    }
+    opacityAtStart: 1,
+    opacityAtEnd: 0,
+    dashed: true
   });
 
   const sampledPosition = new SampledPositionProperty();
@@ -1368,6 +1345,56 @@ function drawIssTracker(
   viewer.scene.requestRender();
 }
 
+interface IssTrailOptions {
+  entityPrefix: string;
+  name: string;
+  opacityAtStart: number;
+  opacityAtEnd: number;
+  dashed: boolean;
+}
+
+function addFadingIssTrail(
+  viewer: Viewer,
+  positions: Cartesian3[],
+  options: IssTrailOptions
+): void {
+  const edgeCount = positions.length - 1;
+  if (edgeCount < 1) {
+    return;
+  }
+
+  const segmentCount = Math.min(ISS_TRAIL_SEGMENT_COUNT, edgeCount);
+  const edgesPerSegment = Math.ceil(edgeCount / segmentCount);
+  const segments: Cartesian3[][] = [];
+
+  for (let startIndex = 0; startIndex < edgeCount; startIndex += edgesPerSegment) {
+    const endIndex = Math.min(startIndex + edgesPerSegment, edgeCount);
+    segments.push(positions.slice(startIndex, endIndex + 1));
+  }
+
+  segments.forEach((segmentPositions, segmentIndex) => {
+    const progress = segments.length === 1 ? 0 : segmentIndex / (segments.length - 1);
+    const opacity = lerp(options.opacityAtStart, options.opacityAtEnd, progress);
+    const color = Color.WHITE.withAlpha(opacity);
+
+    viewer.entities.add({
+      id: `${options.entityPrefix}${segmentIndex}`,
+      name: options.name,
+      polyline: {
+        positions: segmentPositions,
+        width: 3.5,
+        material: options.dashed
+          ? new PolylineDashMaterialProperty({
+              color,
+              dashLength: 12,
+              dashPattern: 0x1111
+            })
+          : color
+      }
+    });
+  });
+}
+
 function getIssPulsePixelSize(): number {
   const phase = ((Date.now() % ISS_PULSE_PERIOD_MS) / ISS_PULSE_PERIOD_MS) * Math.PI * 2;
 
@@ -1386,7 +1413,7 @@ function getIssInitialViewOffset(): Cartesian3 {
 function removeIssTrackerEntities(viewer: Viewer): void {
   for (const entity of [...viewer.entities.values]) {
     if (
-      entity.id === ISS_FUTURE_TRAIL_ENTITY_ID ||
+      entity.id.startsWith(ISS_FUTURE_TRAIL_ENTITY_PREFIX) ||
       entity.id.startsWith(ISS_PAST_TRAIL_ENTITY_PREFIX)
     ) {
       viewer.entities.remove(entity);
