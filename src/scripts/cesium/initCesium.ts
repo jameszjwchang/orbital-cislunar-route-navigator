@@ -11,6 +11,7 @@ import {
   Color,
   ConstantProperty,
   createWorldImageryAsync,
+  DistanceDisplayCondition,
   Entity,
   HeadingPitchRange,
   ImageryLayer,
@@ -20,12 +21,15 @@ import {
   LabelStyle,
   Matrix3,
   Math as CesiumMath,
+  NearFarScalar,
   PolylineDashMaterialProperty,
+  SampledPositionProperty,
   Simon1994PlanetaryPositions,
   SingleTileImageryProvider,
   SunLight,
   TileMapServiceImageryProvider,
   Transforms,
+  VelocityOrientationProperty,
   VerticalOrigin,
   Viewer
 } from "cesium";
@@ -36,6 +40,7 @@ import {
 } from "@/lib/orbital/constants";
 import { SPACEPORTS, getSpaceportById } from "@/lib/orbital/spaceports";
 import { DEFAULT_FALCON_9_PARAMETERS } from "@/lib/orbital/launchVehicles";
+import { loadIssOmm, sampleIssOrbit } from "@/lib/orbital/issEphemeris";
 import {
   getDefaultTargetForRouteType,
   getRoute,
@@ -57,7 +62,14 @@ const ROUTE_ENTITY_PREFIX = "active-route-leg-";
 const TARGET_ORBIT_ENTITY_ID = "active-target-orbit";
 const TARGET_ENTITY_ID = "active-target";
 const ALTERNATIVE_ROUTE_ENTITY_PREFIX = "alternative-launch-";
-const ISS_REFRESH_INTERVAL_MS = 30_000;
+const ISS_LIVE_ENTITY_ID = "iss-live";
+const ISS_PAST_TRAIL_ENTITY_PREFIX = "iss-live-past-";
+const ISS_FUTURE_TRAIL_ENTITY_ID = "iss-live-future";
+const ISS_TRACKING_WINDOW_SECONDS = 30 * 60;
+const ISS_TRACKING_SAMPLE_COUNT = 121;
+const ISS_PAST_TRAIL_SEGMENT_COUNT = 15;
+const ISS_TRACKING_REFRESH_INTERVAL_MS = 60_000;
+const ISS_CAMERA_DISTANCE_METERS = 220_000;
 const EARTH_FOCUS_LONGITUDE_DEG = -60;
 const EARTH_FOCUS_LATITUDE_DEG = 18;
 const EARTH_FOCUS_ALTITUDE_METERS = 24_000_000;
@@ -72,6 +84,7 @@ const HIGH_RES_IMAGERY_TIMEOUT_MS = 5_000;
 const assetBaseUrl = import.meta.env.BASE_URL.replace(/\/$/, "");
 const EARTH_OVERVIEW_TEXTURE_URL = `${assetBaseUrl}/textures/earth-overview.jpg`;
 const EARTH_OVERVIEW_HIGH_RES_TEXTURE_URL = `${assetBaseUrl}/textures/earth-overview-5400.jpg`;
+const ISS_MODEL_URL = `${assetBaseUrl}/models/iss/ISS_stationary.glb`;
 const EARTH_OVERVIEW_HIGH_RES_TEXTURE_MINIMUM_SIZE = 8_192;
 const EARTH_DETAIL_IMAGERY_FULL_ALTITUDE_METERS = 1_000_000;
 const EARTH_OVERVIEW_IMAGERY_FULL_ALTITUDE_METERS = 6_000_000;
@@ -93,6 +106,7 @@ const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
   "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer";
 
 let activeRoute: RouteResult | null = null;
+let liveIssEntity: Entity | null = null;
 let routeRefreshSequence = 0;
 
 interface FrustumCommandStats {
@@ -219,12 +233,8 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
 
   wireInterfaceControls(viewer, launchMarkers);
 
+  void initializeIssTracker(viewer);
   void refreshRoute(viewer);
-  window.setInterval(() => {
-    if (readTargetId() === "iss") {
-      void refreshRoute(viewer);
-    }
-  }, ISS_REFRESH_INTERVAL_MS);
   focusEarth(viewer);
 }
 
@@ -414,8 +424,11 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: str
 }
 
 function configureRenderQuality(viewer: Viewer): void {
+  viewer.useBrowserRecommendedResolution = false;
   viewer.resolutionScale = getResolutionScale();
-  viewer.scene.postProcessStages.fxaa.enabled = true;
+  // FXAA softens Cesium's signed-distance-field text. Native-resolution labels stay
+  // crisper and avoid an extra full-screen post-processing pass.
+  viewer.scene.postProcessStages.fxaa.enabled = false;
 
   window.addEventListener("resize", () => {
     viewer.resolutionScale = getResolutionScale();
@@ -425,8 +438,7 @@ function configureRenderQuality(viewer: Viewer): void {
 function getResolutionScale(): number {
   const devicePixelRatio = window.devicePixelRatio || 1;
 
-  return Math.min(Math.max(devicePixelRatio, 1.0), 1.25);
-  // Resolution for the UI apparently
+  return Math.min(Math.max(devicePixelRatio, 1.0), 1.5);
 }
 
 function configureGlobeDetail(viewer: Viewer): void {
@@ -786,10 +798,12 @@ function createLaunchSiteMarkers(viewer: Viewer): Map<string, Entity> {
       label: {
         text: site.name,
         fillColor: Color.WHITE,
-        font: "13px system-ui, sans-serif",
+        font: "600 14px Arial, sans-serif",
         outlineColor: Color.BLACK,
-        outlineWidth: 3,
+        outlineWidth: 2,
         pixelOffset: new Cartesian2(0, -18),
+        scaleByDistance: new NearFarScalar(100_000, 1.05, 24_000_000, 0.78),
+        distanceDisplayCondition: new DistanceDisplayCondition(0, 28_000_000),
         show: false,
         style: LabelStyle.FILL_AND_OUTLINE,
         verticalOrigin: VerticalOrigin.BOTTOM
@@ -863,6 +877,10 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
 
       if (action === "focus-moon") {
         focusMoon(viewer);
+      }
+
+      if (action === "focus-iss") {
+        focusIss(viewer);
       }
 
       if (action === "show-full-route") {
@@ -974,12 +992,14 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
         pixelSize: 11
       },
       label: {
-        text: "ISS at transfer epoch",
+        text: "ISS • TRANSFER",
         fillColor: Color.WHITE,
-        font: "13px system-ui, sans-serif",
+        font: "600 14px Arial, sans-serif",
         outlineColor: Color.BLACK,
-        outlineWidth: 3,
+        outlineWidth: 2,
         pixelOffset: new Cartesian2(0, -18),
+        scaleByDistance: new NearFarScalar(100_000, 1.05, 24_000_000, 0.78),
+        distanceDisplayCondition: new DistanceDisplayCondition(0, 28_000_000),
         style: LabelStyle.FILL_AND_OUTLINE,
         verticalOrigin: VerticalOrigin.BOTTOM
       }
@@ -1104,7 +1124,149 @@ function setSelectedMarker(markers: Map<string, Entity>, selectedSiteId: string)
   }
 }
 
+async function initializeIssTracker(viewer: Viewer): Promise<void> {
+  const focusButton = document.querySelector<HTMLButtonElement>(
+    '[data-cesium-action="focus-iss"]'
+  );
+  if (focusButton) {
+    focusButton.disabled = true;
+  }
+
+  const update = async (): Promise<void> => {
+    try {
+      const omm = await loadIssOmm();
+      const now = new Date();
+      const past = sampleIssOrbit(
+        omm,
+        new Date(now.getTime() - ISS_TRACKING_WINDOW_SECONDS * 1_000),
+        ISS_TRACKING_WINDOW_SECONDS,
+        ISS_TRACKING_SAMPLE_COUNT
+      );
+      const future = sampleIssOrbit(
+        omm,
+        now,
+        ISS_TRACKING_WINDOW_SECONDS,
+        ISS_TRACKING_SAMPLE_COUNT
+      );
+
+      drawIssTracker(viewer, past, future);
+      setText("iss-tracking-status", `Live estimate · ${formatTimeUtc(now)}`);
+      if (focusButton) {
+        focusButton.disabled = false;
+      }
+    } catch (error) {
+      console.error("Unable to update live ISS tracker.", error);
+      setText("iss-tracking-status", "Tracking unavailable");
+    }
+  };
+
+  await update();
+  window.setInterval(() => void update(), ISS_TRACKING_REFRESH_INTERVAL_MS);
+}
+
+function drawIssTracker(
+  viewer: Viewer,
+  past: TrajectoryPoint[],
+  future: TrajectoryPoint[]
+): void {
+  removeIssTrackerEntities(viewer);
+
+  const pastPositions = past.map(statePositionToFixedCartesian);
+  const pointsPerSegment = Math.max(
+    2,
+    Math.ceil((pastPositions.length - 1) / ISS_PAST_TRAIL_SEGMENT_COUNT)
+  );
+
+  for (let startIndex = 0, segmentIndex = 0; startIndex < pastPositions.length - 1; ) {
+    const endIndex = Math.min(startIndex + pointsPerSegment, pastPositions.length - 1);
+    const progress = endIndex / (pastPositions.length - 1);
+
+    viewer.entities.add({
+      id: `${ISS_PAST_TRAIL_ENTITY_PREFIX}${segmentIndex}`,
+      name: "ISS previous 30 minutes",
+      polyline: {
+        positions: pastPositions.slice(startIndex, endIndex + 1),
+        width: 3.5,
+        material: Color.WHITE.withAlpha(lerp(0.08, 0.88, progress))
+      }
+    });
+
+    startIndex = endIndex;
+    segmentIndex += 1;
+  }
+
+  viewer.entities.add({
+    id: ISS_FUTURE_TRAIL_ENTITY_ID,
+    name: "ISS projected next 30 minutes",
+    polyline: {
+      positions: future.map(statePositionToFixedCartesian),
+      width: 3.5,
+      material: new PolylineDashMaterialProperty({
+        color: Color.WHITE.withAlpha(0.82),
+        dashLength: 12,
+        dashPattern: 0x1111
+      })
+    }
+  });
+
+  const sampledPosition = new SampledPositionProperty();
+  for (const state of [...past, ...future.slice(1)]) {
+    sampledPosition.addSample(
+      JulianDate.fromIso8601(state.timestampIso),
+      statePositionToFixedCartesian(state)
+    );
+  }
+
+  liveIssEntity = viewer.entities.add({
+    id: ISS_LIVE_ENTITY_ID,
+    name: "International Space Station — live SGP4 estimate",
+    description:
+      "Current estimated ISS position propagated from the bundled CelesTrak OMM. Model credit: NASA VTAD.",
+    position: sampledPosition,
+    orientation: new VelocityOrientationProperty(sampledPosition),
+    model: {
+      uri: ISS_MODEL_URL,
+      minimumPixelSize: 64,
+      maximumScale: 2_500,
+      scale: 1
+    },
+    point: {
+      color: Color.WHITE,
+      outlineColor: Color.fromCssColorString("#59c8f3"),
+      outlineWidth: 2,
+      pixelSize: 9
+    },
+    label: {
+      text: "ISS • LIVE",
+      fillColor: Color.WHITE,
+      font: "700 14px Arial, sans-serif",
+      outlineColor: Color.BLACK,
+      outlineWidth: 2,
+      pixelOffset: new Cartesian2(0, -34),
+      scaleByDistance: new NearFarScalar(100_000, 1.12, 28_000_000, 0.8),
+      distanceDisplayCondition: new DistanceDisplayCondition(0, 32_000_000),
+      style: LabelStyle.FILL_AND_OUTLINE,
+      verticalOrigin: VerticalOrigin.BOTTOM
+    }
+  });
+
+  viewer.scene.requestRender();
+}
+
+function removeIssTrackerEntities(viewer: Viewer): void {
+  for (const entity of [...viewer.entities.values]) {
+    if (
+      entity.id === ISS_LIVE_ENTITY_ID ||
+      entity.id === ISS_FUTURE_TRAIL_ENTITY_ID ||
+      entity.id.startsWith(ISS_PAST_TRAIL_ENTITY_PREFIX)
+    ) {
+      viewer.entities.remove(entity);
+    }
+  }
+}
+
 function focusEarth(viewer: Viewer): void {
+  viewer.trackedEntity = undefined;
   applyEarthZoomLimits(viewer);
 
   viewer.camera.flyTo({
@@ -1124,6 +1286,7 @@ function focusEarth(viewer: Viewer): void {
 }
 
 function focusMoon(viewer: Viewer): void {
+  viewer.trackedEntity = undefined;
   applyCislunarZoomLimits(viewer);
 
   viewer.camera.flyToBoundingSphere(new BoundingSphere(getMoonPositionFixed(viewer), MOON_RADIUS_METERS), {
@@ -1131,6 +1294,29 @@ function focusMoon(viewer: Viewer): void {
     offset: new HeadingPitchRange(0, CesiumMath.toRadians(-20), MOON_RADIUS_METERS * 7)
   });
   viewer.scene.requestRender();
+}
+
+function focusIss(viewer: Viewer): void {
+  if (!liveIssEntity) {
+    return;
+  }
+
+  viewer.trackedEntity = undefined;
+  applyEarthZoomLimits(viewer);
+  void viewer
+    .flyTo(liveIssEntity, {
+      duration: 1.2,
+      offset: new HeadingPitchRange(
+        CesiumMath.toRadians(22),
+        CesiumMath.toRadians(-18),
+        ISS_CAMERA_DISTANCE_METERS
+      )
+    })
+    .then((completed) => {
+      if (completed && liveIssEntity) {
+        viewer.trackedEntity = liveIssEntity;
+      }
+    });
 }
 
 function showFullRoute(viewer: Viewer): void {
@@ -1348,6 +1534,10 @@ function formatDateTime(value: string): string {
   const date = new Date(value);
 
   return Number.isNaN(date.getTime()) ? "Unavailable" : date.toISOString().replace(".000Z", "Z");
+}
+
+function formatTimeUtc(value: Date): string {
+  return `${value.toISOString().slice(11, 19)} UTC`;
 }
 
 function formatDataAge(ageSeconds: number): string {

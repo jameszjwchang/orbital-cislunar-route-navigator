@@ -1,15 +1,33 @@
 ---
 import { SPACEPORTS } from "@/lib/orbital/spaceports";
 import { DEFAULT_FALCON_9_PARAMETERS as f9 } from "@/lib/orbital/launchVehicles";
+
+const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
 ---
 
 <aside class="control-panel route-panel" aria-labelledby="navigation-panel-title">
-  <div class="panel-heading">
-    <p class="eyebrow">Cislunar Route Planner</p>
-    <h1 id="navigation-panel-title">Navigation Panel</h1>
-  </div>
+  <header class="planner-header">
+    <div class="brand-row">
+      <div class="brand-lockup" aria-label="Orbital route navigation">
+        <span class="brand-mark" aria-hidden="true">O</span>
+        <span>
+          <strong>ORBITAL</strong>
+          <small>ROUTE NAVIGATION</small>
+        </span>
+      </div>
+      <a class="about-link" href={aboutUrl}>Mission brief <span aria-hidden="true">↗</span></a>
+    </div>
+
+    <div class="panel-heading">
+      <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> Mission control // OCN-01</p>
+      <h1 id="navigation-panel-title">Route Planner</h1>
+      <p class="panel-intro">Configure the ascent profile and model the next orbital intercept.</p>
+    </div>
+  </header>
 
   <form class="route-form" aria-label="Route controls">
+    <p class="form-section-label"><span>01</span> Mission architecture</p>
+
     <label class="field-group" for="route-type">
       <span>Route type</span>
       <select id="route-type" name="routeType">
@@ -46,6 +64,8 @@ import { DEFAULT_FALCON_9_PARAMETERS as f9 } from "@/lib/orbital/launchVehicles"
       </select>
     </label>
 
+    <p class="form-section-label"><span>02</span> Launch conditions</p>
+
     <label class="field-group" for="launch-time">
       <span>Launch time</span>
       <input id="launch-time" name="launchTime" type="datetime-local" step="1" />
@@ -66,6 +86,8 @@ import { DEFAULT_FALCON_9_PARAMETERS as f9 } from "@/lib/orbital/launchVehicles"
         <input id="parking-altitude" type="number" min="140" max="1000" step="10" value={f9.targetParkingAltitudeMeters / 1000} />
       </label>
     </div>
+
+    <p class="form-section-label"><span>03</span> Vehicle model</p>
 
     <details class="advanced-parameters">
       <summary>Vehicle and physics parameters</summary>
@@ -130,7 +152,10 @@ import { DEFAULT_FALCON_9_PARAMETERS as f9 } from "@/lib/orbital/launchVehicles"
       </div>
     </details>
 
-    <button class="calculate-button" type="submit">Calculate launch</button>
+    <button class="calculate-button" type="submit">
+      <span>Calculate launch</span>
+      <span class="button-arrow" aria-hidden="true">→</span>
+    </button>
   </form>
 
   <section class="launch-windows" aria-labelledby="launch-window-title">
@@ -145,9 +170,21 @@ import { DEFAULT_FALCON_9_PARAMETERS as f9 } from "@/lib/orbital/launchVehicles"
 
   <div class="camera-actions" aria-label="Camera controls">
     <button type="button" data-cesium-action="focus-earth">Focus Earth</button>
+    <button type="button" data-cesium-action="focus-iss" disabled>Focus ISS</button>
     <button type="button" data-cesium-action="focus-moon">Focus Moon</button>
     <button type="button" data-cesium-action="show-full-route">Show Full Route</button>
   </div>
+
+  <section class="iss-tracking" aria-label="ISS live tracking legend">
+    <div class="iss-tracking-heading">
+      <span><i aria-hidden="true"></i> ISS tracking</span>
+      <strong id="iss-tracking-status">Loading orbital state…</strong>
+    </div>
+    <div class="iss-tracking-legend" aria-hidden="true">
+      <span><i class="past-track"></i> Past 30 min</span>
+      <span><i class="future-track"></i> Projected 30 min</span>
+    </div>
+  </section>
 
   <section class="route-output" aria-label="Calculated route output" aria-live="polite">
     <div class="result-metric">
