@@ -4,6 +4,7 @@ import {
   ArcGisMapServerImageryProvider,
   BoundingSphere,
   buildModuleUrl,
+  CallbackProperty,
   CameraEventType,
   Cartesian2,
   Cartesian3,
@@ -20,10 +21,12 @@ import {
   JulianDate,
   LabelStyle,
   Matrix3,
+  Matrix4,
   Math as CesiumMath,
   NearFarScalar,
   PolylineDashMaterialProperty,
   SampledPositionProperty,
+  ScreenSpaceEventType,
   Simon1994PlanetaryPositions,
   SingleTileImageryProvider,
   SunLight,
@@ -41,6 +44,11 @@ import {
 import { SPACEPORTS, getSpaceportById } from "@/lib/orbital/spaceports";
 import { DEFAULT_FALCON_9_PARAMETERS } from "@/lib/orbital/launchVehicles";
 import { loadIssOmm, sampleIssOrbit } from "@/lib/orbital/issEphemeris";
+import {
+  clampZoomCenterDistance,
+  getLogarithmicZoomCenterDistance,
+  type LogarithmicZoomProfile
+} from "@/lib/logarithmicZoom";
 import {
   getDefaultTargetForRouteType,
   getRoute,
@@ -69,7 +77,11 @@ const ISS_TRACKING_WINDOW_SECONDS = 30 * 60;
 const ISS_TRACKING_SAMPLE_COUNT = 121;
 const ISS_PAST_TRAIL_SEGMENT_COUNT = 15;
 const ISS_TRACKING_REFRESH_INTERVAL_MS = 60_000;
-const ISS_CAMERA_DISTANCE_METERS = 220_000;
+const ISS_PULSE_RENDER_INTERVAL_MS = 125;
+const ISS_PULSE_PERIOD_MS = 4_000;
+const ISS_MIN_VIEW_DISTANCE_METERS = 8;
+const ISS_MAX_VIEW_DISTANCE_METERS = 900;
+const ISS_TRACKED_CENTER_TOLERANCE_METERS = 250;
 const EARTH_FOCUS_LONGITUDE_DEG = -60;
 const EARTH_FOCUS_LATITUDE_DEG = 18;
 const EARTH_FOCUS_ALTITUDE_METERS = 24_000_000;
@@ -78,6 +90,8 @@ const EARTH_FOCUS_ALTITUDE_METERS = 24_000_000;
 // const EARTH_FOCUS_MIN_ALTITUDE_METERS = 1_250_000;
 const EARTH_FOCUS_MIN_ALTITUDE_METERS = 50_000;
 const EARTH_FOCUS_MAX_ALTITUDE_METERS = 500_000_000;
+const MOON_FOCUS_MIN_ALTITUDE_METERS = 10_000;
+const MOON_FOCUS_MAX_ALTITUDE_METERS = AVERAGE_EARTH_MOON_DISTANCE_METERS;
 
 const CISLUNAR_MAX_ZOOM_DISTANCE_METERS = AVERAGE_EARTH_MOON_DISTANCE_METERS * 2.4;
 const HIGH_RES_IMAGERY_TIMEOUT_MS = 5_000;
@@ -108,6 +122,29 @@ const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
 let activeRoute: RouteResult | null = null;
 let liveIssEntity: Entity | null = null;
 let routeRefreshSequence = 0;
+let focusRequestSequence = 0;
+let activeFocusMode: FocusMode | null = null;
+let lastFocusTarget: Cartesian3 | null = null;
+let lastManualIssFocusCenter: Cartesian3 | null = null;
+let issModelVisible = false;
+
+type FocusMode = "earth" | "moon" | "iss";
+
+const EARTH_ZOOM_PROFILE: LogarithmicZoomProfile = {
+  targetRadiusMeters: EARTH_RADIUS_METERS,
+  minimumClearanceMeters: EARTH_FOCUS_MIN_ALTITUDE_METERS,
+  maximumClearanceMeters: EARTH_FOCUS_MAX_ALTITUDE_METERS
+};
+const MOON_ZOOM_PROFILE: LogarithmicZoomProfile = {
+  targetRadiusMeters: MOON_RADIUS_METERS,
+  minimumClearanceMeters: MOON_FOCUS_MIN_ALTITUDE_METERS,
+  maximumClearanceMeters: MOON_FOCUS_MAX_ALTITUDE_METERS
+};
+const ISS_ZOOM_PROFILE: LogarithmicZoomProfile = {
+  targetRadiusMeters: 0,
+  minimumClearanceMeters: ISS_MIN_VIEW_DISTANCE_METERS,
+  maximumClearanceMeters: ISS_MAX_VIEW_DISTANCE_METERS
+};
 
 interface FrustumCommandStats {
   indices?: number[];
@@ -217,9 +254,10 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
   configureRenderQuality(viewer);
   configureGlobeDetail(viewer);
   applyEarthZoomLimits(viewer);
-  configureCenterWheelZoom(target, viewer);
+  configureLogarithmicWheelZoom(target, viewer);
   configureRealtimeLighting(viewer);
   configurePerformanceMonitor(viewer);
+  configurePersistentFocus(viewer);
   void upgradeImageryWhenAvailable(viewer, registerDetailImageryLayer);
 
   viewer.scene.globe.baseColor = Color.fromCssColorString("#163b63");
@@ -438,7 +476,7 @@ function configureRenderQuality(viewer: Viewer): void {
 function getResolutionScale(): number {
   const devicePixelRatio = window.devicePixelRatio || 1;
 
-  return Math.min(Math.max(devicePixelRatio, 1.0), 1.5);
+  return Math.min(Math.max(devicePixelRatio, 1.0), 1.25);
 }
 
 function configureGlobeDetail(viewer: Viewer): void {
@@ -451,17 +489,34 @@ function configureGlobeDetail(viewer: Viewer): void {
 function applyEarthZoomLimits(viewer: Viewer): void {
   const controller = viewer.scene.screenSpaceCameraController;
 
-  controller.minimumZoomDistance = EARTH_RADIUS_METERS + EARTH_FOCUS_MIN_ALTITUDE_METERS;
-  controller.maximumZoomDistance = EARTH_RADIUS_METERS + EARTH_FOCUS_MAX_ALTITUDE_METERS;
+  controller.minimumZoomDistance = EARTH_FOCUS_MIN_ALTITUDE_METERS;
+  controller.maximumZoomDistance = EARTH_FOCUS_MAX_ALTITUDE_METERS;
   controller.enableCollisionDetection = true;
 }
 
 function applyCislunarZoomLimits(viewer: Viewer): void {
   const controller = viewer.scene.screenSpaceCameraController;
 
-  controller.minimumZoomDistance = EARTH_RADIUS_METERS + EARTH_FOCUS_MIN_ALTITUDE_METERS;
+  controller.minimumZoomDistance = EARTH_FOCUS_MIN_ALTITUDE_METERS;
   controller.maximumZoomDistance = CISLUNAR_MAX_ZOOM_DISTANCE_METERS;
   controller.enableCollisionDetection = true;
+}
+
+function applyMoonZoomLimits(viewer: Viewer): void {
+  const controller = viewer.scene.screenSpaceCameraController;
+
+  controller.minimumZoomDistance = MOON_FOCUS_MIN_ALTITUDE_METERS;
+  controller.maximumZoomDistance = MOON_FOCUS_MAX_ALTITUDE_METERS;
+  controller.enableCollisionDetection = false;
+}
+
+function applyIssZoomLimits(viewer: Viewer): void {
+  const controller = viewer.scene.screenSpaceCameraController;
+
+  // These are distances from the station's center, independent of its model scale.
+  controller.minimumZoomDistance = ISS_MIN_VIEW_DISTANCE_METERS;
+  controller.maximumZoomDistance = ISS_MAX_VIEW_DISTANCE_METERS;
+  controller.enableCollisionDetection = false;
 }
 
 function configureRealtimeLighting(viewer: Viewer): void {
@@ -739,7 +794,7 @@ function getDrawCommandCount(viewer: Viewer): number | null {
   return frustumCommandCount > 0 ? frustumCommandCount : null;
 }
 
-function configureCenterWheelZoom(target: HTMLElement, viewer: Viewer): void {
+function configureLogarithmicWheelZoom(target: HTMLElement, viewer: Viewer): void {
   viewer.scene.screenSpaceCameraController.zoomEventTypes = [
     CameraEventType.RIGHT_DRAG,
     CameraEventType.PINCH
@@ -750,34 +805,75 @@ function configureCenterWheelZoom(target: HTMLElement, viewer: Viewer): void {
     (event) => {
       event.preventDefault();
 
-      const cameraDistanceFromEarthCenter = Cartesian3.magnitude(viewer.camera.positionWC);
-      const heightAboveEarth = Math.max(cameraDistanceFromEarthCenter - EARTH_RADIUS_METERS, 10_000);
-      const zoomRatio = Math.min(Math.abs(event.deltaY) / 600, 0.45);
-      const zoomAmount = Math.max(heightAboveEarth * zoomRatio, 5_000);
-      const controller = viewer.scene.screenSpaceCameraController;
-      const requestedDistance =
-        event.deltaY < 0
-          ? cameraDistanceFromEarthCenter - zoomAmount
-          : cameraDistanceFromEarthCenter + zoomAmount;
-      const clampedDistance = clamp(
-        requestedDistance,
-        controller.minimumZoomDistance,
-        controller.maximumZoomDistance
-      );
-      const clampedZoomAmount = Math.abs(cameraDistanceFromEarthCenter - clampedDistance);
-
-      if (clampedZoomAmount < 1) {
+      if (event.deltaY === 0) {
         return;
       }
 
-      if (clampedDistance < cameraDistanceFromEarthCenter) {
-        viewer.camera.zoomIn(clampedZoomAmount);
-      } else {
-        viewer.camera.zoomOut(clampedZoomAmount);
+      const focusTarget = activeFocusMode
+        ? getFocusTarget(viewer, activeFocusMode)
+        : Cartesian3.ZERO;
+      if (!focusTarget) {
+        return;
       }
+
+      const cameraDistanceFromTarget = Cartesian3.distance(
+        viewer.camera.positionWC,
+        focusTarget
+      );
+      const requestedDistance = getLogarithmicZoomCenterDistance(
+        cameraDistanceFromTarget,
+        getWheelDeltaPixels(event, target),
+        getActiveZoomProfile(viewer)
+      );
+      const zoomAmount = Math.abs(cameraDistanceFromTarget - requestedDistance);
+
+      if (zoomAmount < 0.001) {
+        return;
+      }
+
+      if (requestedDistance < cameraDistanceFromTarget) {
+        viewer.camera.zoomIn(zoomAmount);
+      } else {
+        viewer.camera.zoomOut(zoomAmount);
+      }
+      viewer.scene.requestRender();
     },
     { passive: false }
   );
+}
+
+function getWheelDeltaPixels(event: WheelEvent, target: HTMLElement): number {
+  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+    return event.deltaY * 16;
+  }
+
+  if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+    return event.deltaY * Math.max(target.clientHeight, 1);
+  }
+
+  return event.deltaY;
+}
+
+function getActiveZoomProfile(viewer: Viewer): LogarithmicZoomProfile {
+  if (activeFocusMode === "moon") {
+    return MOON_ZOOM_PROFILE;
+  }
+
+  if (activeFocusMode === "iss") {
+    return ISS_ZOOM_PROFILE;
+  }
+
+  if (activeFocusMode === "earth") {
+    return EARTH_ZOOM_PROFILE;
+  }
+
+  const controller = viewer.scene.screenSpaceCameraController;
+
+  return {
+    targetRadiusMeters: EARTH_RADIUS_METERS,
+    minimumClearanceMeters: controller.minimumZoomDistance,
+    maximumClearanceMeters: controller.maximumZoomDistance
+  };
 }
 
 function createLaunchSiteMarkers(viewer: Viewer): Map<string, Entity> {
@@ -1162,6 +1258,11 @@ async function initializeIssTracker(viewer: Viewer): Promise<void> {
 
   await update();
   window.setInterval(() => void update(), ISS_TRACKING_REFRESH_INTERVAL_MS);
+  window.setInterval(() => {
+    if (!issModelVisible) {
+      viewer.scene.requestRender();
+    }
+  }, ISS_PULSE_RENDER_INTERVAL_MS);
 }
 
 function drawIssTracker(
@@ -1217,46 +1318,74 @@ function drawIssTracker(
     );
   }
 
-  liveIssEntity = viewer.entities.add({
-    id: ISS_LIVE_ENTITY_ID,
-    name: "International Space Station — live SGP4 estimate",
-    description:
-      "Current estimated ISS position propagated from the bundled CelesTrak OMM. Model credit: NASA VTAD.",
-    position: sampledPosition,
-    orientation: new VelocityOrientationProperty(sampledPosition),
-    model: {
-      uri: ISS_MODEL_URL,
-      minimumPixelSize: 64,
-      maximumScale: 2_500,
-      scale: 1
-    },
-    point: {
-      color: Color.WHITE,
-      outlineColor: Color.fromCssColorString("#59c8f3"),
-      outlineWidth: 2,
-      pixelSize: 9
-    },
-    label: {
-      text: "ISS • LIVE",
-      fillColor: Color.WHITE,
-      font: "700 14px Arial, sans-serif",
-      outlineColor: Color.BLACK,
-      outlineWidth: 2,
-      pixelOffset: new Cartesian2(0, -34),
-      scaleByDistance: new NearFarScalar(100_000, 1.12, 28_000_000, 0.8),
-      distanceDisplayCondition: new DistanceDisplayCondition(0, 32_000_000),
-      style: LabelStyle.FILL_AND_OUTLINE,
-      verticalOrigin: VerticalOrigin.BOTTOM
-    }
-  });
+  const existingIssEntity = viewer.entities.getById(ISS_LIVE_ENTITY_ID);
+  if (existingIssEntity) {
+    // Preserve the Entity object so Cesium's native trackedEntity camera remains
+    // attached while the ±30-minute sampled window is refreshed.
+    existingIssEntity.position = sampledPosition;
+    existingIssEntity.orientation = new VelocityOrientationProperty(sampledPosition);
+    liveIssEntity = existingIssEntity;
+    setIssPresentation(viewer, activeFocusMode === "iss");
+  } else {
+    liveIssEntity = viewer.entities.add({
+      id: ISS_LIVE_ENTITY_ID,
+      name: "International Space Station — live SGP4 estimate",
+      description:
+        "Current estimated ISS position propagated from the bundled CelesTrak OMM. Model credit: NASA VTAD.",
+      position: sampledPosition,
+      orientation: new VelocityOrientationProperty(sampledPosition),
+      viewFrom: getIssInitialViewOffset(),
+      model: {
+        uri: ISS_MODEL_URL,
+        scale: 1,
+        show: activeFocusMode === "iss",
+        silhouetteColor: Color.WHITE.withAlpha(0.42),
+        silhouetteSize: 1
+      },
+      point: {
+        color: Color.WHITE,
+        outlineColor: Color.fromCssColorString("#59c8f3"),
+        outlineWidth: 2,
+        pixelSize: new CallbackProperty(getIssPulsePixelSize, false),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        show: activeFocusMode !== "iss"
+      },
+      label: {
+        text: "ISS • LIVE",
+        fillColor: Color.WHITE,
+        font: "700 14px Arial, sans-serif",
+        outlineColor: Color.BLACK,
+        outlineWidth: 2,
+        pixelOffset: new Cartesian2(0, -34),
+        scaleByDistance: new NearFarScalar(100_000, 1.12, 28_000_000, 0.8),
+        distanceDisplayCondition: new DistanceDisplayCondition(0, 32_000_000),
+        style: LabelStyle.FILL_AND_OUTLINE,
+        verticalOrigin: VerticalOrigin.BOTTOM
+      }
+    });
+  }
 
   viewer.scene.requestRender();
+}
+
+function getIssPulsePixelSize(): number {
+  const phase = ((Date.now() % ISS_PULSE_PERIOD_MS) / ISS_PULSE_PERIOD_MS) * Math.PI * 2;
+
+  return 11 + (Math.sin(phase) + 1) * 2;
+}
+
+function getIssInitialViewOffset(): Cartesian3 {
+  // 0.96² + 0.28² = 1, so this offset is exactly 900 m from the ISS center.
+  return new Cartesian3(
+    0,
+    -ISS_MAX_VIEW_DISTANCE_METERS * 0.96,
+    ISS_MAX_VIEW_DISTANCE_METERS * 0.28
+  );
 }
 
 function removeIssTrackerEntities(viewer: Viewer): void {
   for (const entity of [...viewer.entities.values]) {
     if (
-      entity.id === ISS_LIVE_ENTITY_ID ||
       entity.id === ISS_FUTURE_TRAIL_ENTITY_ID ||
       entity.id.startsWith(ISS_PAST_TRAIL_ENTITY_PREFIX)
     ) {
@@ -1265,8 +1394,190 @@ function removeIssTrackerEntities(viewer: Viewer): void {
   }
 }
 
-function focusEarth(viewer: Viewer): void {
+function configurePersistentFocus(viewer: Viewer): void {
+  // Cesium's default double-click action can retarget the camera to a picked entity.
+  // Explicit focus controls are the only way this scene changes its persistent target.
+  viewer.screenSpaceEventHandler.removeInputAction(ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
+
+  viewer.scene.postUpdate.addEventListener(() => {
+    if (!activeFocusMode) {
+      return;
+    }
+
+    const target = getFocusTarget(viewer, activeFocusMode);
+    if (!target) {
+      return;
+    }
+
+    if (activeFocusMode === "iss") {
+      updateIssFocusedCamera(viewer, target);
+      lastFocusTarget = Cartesian3.clone(target, lastFocusTarget ?? new Cartesian3());
+      return;
+    }
+
+    const targetDelta = lastFocusTarget
+      ? Cartesian3.subtract(target, lastFocusTarget, new Cartesian3())
+      : Cartesian3.ZERO;
+    let destination = Cartesian3.add(viewer.camera.positionWC, targetDelta, new Cartesian3());
+    const targetOffset = Cartesian3.subtract(destination, target, new Cartesian3());
+    const cameraDistance = Cartesian3.magnitude(targetOffset);
+    const boundedDistance = clampZoomCenterDistance(
+      cameraDistance,
+      activeFocusMode === "earth" ? EARTH_ZOOM_PROFILE : MOON_ZOOM_PROFILE
+    );
+    const needsDistanceClamp = Math.abs(cameraDistance - boundedDistance) > 0.001;
+
+    if (needsDistanceClamp && cameraDistance > 0) {
+      Cartesian3.multiplyByScalar(targetOffset, boundedDistance / cameraDistance, targetOffset);
+      destination = Cartesian3.add(target, targetOffset, new Cartesian3());
+    }
+
+    const direction = Cartesian3.subtract(target, destination, new Cartesian3());
+
+    if (Cartesian3.magnitudeSquared(direction) < 1) {
+      return;
+    }
+
+    Cartesian3.normalize(direction, direction);
+    const needsTranslation =
+      Cartesian3.magnitudeSquared(targetDelta) > 0.01 || needsDistanceClamp;
+    const needsRecentering = Cartesian3.dot(direction, viewer.camera.directionWC) < 0.9999999;
+
+    if (needsTranslation || needsRecentering) {
+      const right = Cartesian3.cross(direction, viewer.camera.upWC, new Cartesian3());
+      if (Cartesian3.magnitudeSquared(right) < 1e-8) {
+        Cartesian3.cross(direction, getPerpendicularAxis(direction), right);
+      }
+      Cartesian3.normalize(right, right);
+      const up = Cartesian3.normalize(
+        Cartesian3.cross(right, direction, new Cartesian3()),
+        new Cartesian3()
+      );
+
+      viewer.camera.setView({
+        destination,
+        orientation: { direction, up }
+      });
+    }
+
+    lastFocusTarget = Cartesian3.clone(target, lastFocusTarget ?? new Cartesian3());
+  });
+}
+
+function updateIssFocusedCamera(viewer: Viewer, entityCenter: Cartesian3): void {
+  const transformCenter = Matrix4.getTranslation(viewer.camera.transform, new Cartesian3());
+  const usesManualTransform =
+    lastManualIssFocusCenter !== null &&
+    Cartesian3.distanceSquared(transformCenter, lastManualIssFocusCenter) < 1;
+  const usesNativeTrackingTransform =
+    !usesManualTransform &&
+    viewer.trackedEntity === liveIssEntity &&
+    Cartesian3.distance(transformCenter, entityCenter) <= ISS_TRACKED_CENTER_TOLERANCE_METERS;
+  const currentOffset =
+    usesManualTransform || usesNativeTrackingTransform
+      ? Cartesian3.clone(viewer.camera.position, new Cartesian3())
+      : getIssInitialViewOffset();
+  const currentDistance = Cartesian3.magnitude(currentOffset);
+  const boundedDistance = clampZoomCenterDistance(currentDistance, ISS_ZOOM_PROFILE);
+
+  if (currentDistance <= 0) {
+    viewer.camera.lookAt(entityCenter, getIssInitialViewOffset());
+    lastManualIssFocusCenter = Cartesian3.clone(entityCenter, new Cartesian3());
+    return;
+  }
+
+  const needsDistanceClamp = Math.abs(currentDistance - boundedDistance) > 0.001;
+  if (usesNativeTrackingTransform && !needsDistanceClamp) {
+    lastManualIssFocusCenter = null;
+    return;
+  }
+
+  Cartesian3.multiplyByScalar(currentOffset, boundedDistance / currentDistance, currentOffset);
+  if (!usesNativeTrackingTransform) {
+    // Keep following the station while Cesium waits for the GLB bounding sphere.
+    viewer.camera.lookAt(entityCenter, currentOffset);
+    lastManualIssFocusCenter = Cartesian3.clone(
+      entityCenter,
+      lastManualIssFocusCenter ?? new Cartesian3()
+    );
+  } else {
+    // Preserve the native tracked entity's moving reference frame and orbit angle.
+    viewer.camera.lookAtTransform(viewer.camera.transform, currentOffset);
+    lastManualIssFocusCenter = null;
+  }
+  viewer.scene.requestRender();
+}
+
+function getFocusTarget(viewer: Viewer, mode: FocusMode): Cartesian3 | null {
+  if (mode === "earth") {
+    return Cartesian3.ZERO;
+  }
+
+  if (mode === "moon") {
+    return getMoonPositionFixed(viewer);
+  }
+
+  const entityCenter =
+    liveIssEntity?.position?.getValue(viewer.clock.currentTime, new Cartesian3()) ?? null;
+  if (
+    !entityCenter ||
+    activeFocusMode !== "iss" ||
+    lastManualIssFocusCenter !== null ||
+    viewer.trackedEntity !== liveIssEntity
+  ) {
+    return entityCenter;
+  }
+
+  const trackedCenter = Matrix4.getTranslation(viewer.camera.transform, new Cartesian3());
+
+  return Cartesian3.distance(trackedCenter, entityCenter) <= ISS_TRACKED_CENTER_TOLERANCE_METERS
+    ? trackedCenter
+    : entityCenter;
+}
+
+function prepareFocusChange(viewer: Viewer, showIssModel: boolean): number {
+  focusRequestSequence += 1;
+  activeFocusMode = null;
+  lastFocusTarget = null;
+  lastManualIssFocusCenter = null;
   viewer.trackedEntity = undefined;
+  setIssPresentation(viewer, showIssModel);
+
+  return focusRequestSequence;
+}
+
+function activateFocus(viewer: Viewer, mode: FocusMode, requestSequence: number): void {
+  if (requestSequence !== focusRequestSequence) {
+    return;
+  }
+
+  activeFocusMode = mode;
+  const target = getFocusTarget(viewer, mode);
+  lastFocusTarget = target ? Cartesian3.clone(target, new Cartesian3()) : null;
+  viewer.scene.requestRender();
+}
+
+function releaseFocus(viewer: Viewer): void {
+  prepareFocusChange(viewer, false);
+}
+
+function setIssPresentation(viewer: Viewer, showModel: boolean): void {
+  issModelVisible = showModel;
+  if (!liveIssEntity) {
+    return;
+  }
+
+  if (liveIssEntity.model) {
+    liveIssEntity.model.show = new ConstantProperty(showModel);
+  }
+  if (liveIssEntity.point) {
+    liveIssEntity.point.show = new ConstantProperty(!showModel);
+  }
+  viewer.scene.requestRender();
+}
+
+function focusEarth(viewer: Viewer): void {
+  const requestSequence = prepareFocusChange(viewer, false);
   applyEarthZoomLimits(viewer);
 
   viewer.camera.flyTo({
@@ -1280,18 +1591,20 @@ function focusEarth(viewer: Viewer): void {
       pitch: CesiumMath.toRadians(-90),
       roll: 0
     },
-    duration: 1.2
+    duration: 1.2,
+    complete: () => activateFocus(viewer, "earth", requestSequence)
   });
   viewer.scene.requestRender();
 }
 
 function focusMoon(viewer: Viewer): void {
-  viewer.trackedEntity = undefined;
-  applyCislunarZoomLimits(viewer);
+  const requestSequence = prepareFocusChange(viewer, false);
+  applyMoonZoomLimits(viewer);
 
   viewer.camera.flyToBoundingSphere(new BoundingSphere(getMoonPositionFixed(viewer), MOON_RADIUS_METERS), {
     duration: 1.4,
-    offset: new HeadingPitchRange(0, CesiumMath.toRadians(-20), MOON_RADIUS_METERS * 7)
+    offset: new HeadingPitchRange(0, CesiumMath.toRadians(-20), MOON_RADIUS_METERS * 7),
+    complete: () => activateFocus(viewer, "moon", requestSequence)
   });
   viewer.scene.requestRender();
 }
@@ -1301,25 +1614,21 @@ function focusIss(viewer: Viewer): void {
     return;
   }
 
-  viewer.trackedEntity = undefined;
-  applyEarthZoomLimits(viewer);
-  void viewer
-    .flyTo(liveIssEntity, {
-      duration: 1.2,
-      offset: new HeadingPitchRange(
-        CesiumMath.toRadians(22),
-        CesiumMath.toRadians(-18),
-        ISS_CAMERA_DISTANCE_METERS
-      )
-    })
-    .then((completed) => {
-      if (completed && liveIssEntity) {
-        viewer.trackedEntity = liveIssEntity;
-      }
-    });
+  const requestSequence = prepareFocusChange(viewer, true);
+  applyIssZoomLimits(viewer);
+  const target = getFocusTarget(viewer, "iss");
+  if (target) {
+    // Establish a usable view immediately; native tracking can take time while
+    // the detailed NASA model finishes loading its bounding sphere.
+    viewer.camera.lookAt(target, getIssInitialViewOffset());
+    lastManualIssFocusCenter = Cartesian3.clone(target, new Cartesian3());
+  }
+  viewer.trackedEntity = liveIssEntity;
+  activateFocus(viewer, "iss", requestSequence);
 }
 
 function showFullRoute(viewer: Viewer): void {
+  releaseFocus(viewer);
   applyCislunarZoomLimits(viewer);
 
   const route = activeRoute;
