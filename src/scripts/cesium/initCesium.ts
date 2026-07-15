@@ -25,6 +25,7 @@ import {
   Math as CesiumMath,
   NearFarScalar,
   PolylineDashMaterialProperty,
+  PolylineGlowMaterialProperty,
   SampledPositionProperty,
   ScreenSpaceEventType,
   Simon1994PlanetaryPositions,
@@ -67,15 +68,15 @@ import type {
 } from "@/lib/orbital/types";
 
 const ROUTE_ENTITY_PREFIX = "active-route-leg-";
-const TARGET_ORBIT_ENTITY_ID = "active-target-orbit";
+const TARGET_ORBIT_ENTITY_PREFIX = "active-target-orbit-";
 const TARGET_ENTITY_ID = "active-target";
-const ALTERNATIVE_ROUTE_ENTITY_PREFIX = "alternative-launch-";
 const ISS_LIVE_ENTITY_ID = "iss-live";
 const ISS_PAST_TRAIL_ENTITY_PREFIX = "iss-live-past-";
 const ISS_FUTURE_TRAIL_ENTITY_PREFIX = "iss-live-future-";
 const ISS_TRACKING_WINDOW_SECONDS = 30 * 60;
 const ISS_TRACKING_SAMPLE_COUNT = 121;
 const ISS_TRAIL_SEGMENT_COUNT = 60;
+const ISS_TRANSFER_TRAIL_SEGMENT_COUNT = 60;
 const ISS_TRACKING_REFRESH_INTERVAL_MS = 60_000;
 const ISS_PULSE_RENDER_INTERVAL_MS = 125;
 const ISS_PULSE_PERIOD_MS = 4_000;
@@ -118,6 +119,17 @@ const MS_PER_SECOND = 1_000;
 const NANOSECONDS_PER_MILLISECOND = 1_000_000;
 const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
   "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer";
+const POWERED_ASCENT_COLOR = Color.fromCssColorString("#35D3FF");
+const PARKING_ORBIT_COAST_COLOR = Color.fromCssColorString("#9B8CFF");
+const TRANSFER_COAST_COLOR = Color.fromCssColorString("#FFB64D");
+const ISS_TRANSFER_PATH_COLOR = Color.fromCssColorString("#FFE36E");
+const MISSION_PATH_WIDTH = 6;
+const MISSION_PATH_ALPHA = 0.94;
+const MISSION_PATH_GLOW_POWER = 0.14;
+const ROUTE_CHEVRON_SPACING_RADIANS = CesiumMath.toRadians(20);
+const ROUTE_CHEVRON_HALF_LENGTH_METERS = 85_000;
+const ROUTE_CHEVRON_HALF_WIDTH_METERS = 52_000;
+const ROUTE_CHEVRON_LIFT_METERS = 8_000;
 
 let activeRoute: RouteResult | null = null;
 let liveIssEntity: Entity | null = null;
@@ -1091,10 +1103,44 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
     return;
   }
 
+  if (route.targetTrajectory.length > 1) {
+    drawFadingIssTransferPath(
+      viewer,
+      `${route.targetName} propagated orbit`,
+      route.targetTrajectory.map(statePositionToFixedCartesian)
+    );
+  }
+
+  if (route.routeType === "earth-to-orbit") {
+    drawParkingOrbitPhasingCoast(viewer, route);
+  }
+
   route.legs.forEach((leg, index) => {
+    if (route.routeType === "earth-to-orbit" && leg.type === "launch-ascent") {
+      drawLaunchAscent(
+        viewer,
+        index,
+        leg.name,
+        `${leg.model.name}. ${leg.assumptions.map((item) => item.consequence).join(" ")}`,
+        leg.trajectory
+      );
+      return;
+    }
+
     const positions = getLegPositions(viewer, route, leg.trajectory);
 
     if (positions.length < 2) {
+      return;
+    }
+
+    if (route.routeType === "earth-to-orbit" && leg.type === "transfer") {
+      drawTransferCoast(
+        viewer,
+        index,
+        leg.name,
+        `${leg.model.name}. ${leg.assumptions.map((item) => item.consequence).join(" ")}`,
+        positions
+      );
       return;
     }
 
@@ -1108,43 +1154,10 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
         material:
           route.routeType === "earth-to-moon"
             ? Color.fromCssColorString("#9ffcff").withAlpha(0.9)
-            : leg.type === "launch-ascent"
-              ? Color.fromCssColorString("#74f0a7").withAlpha(0.96)
-              : Color.fromCssColorString("#f6b24a").withAlpha(0.94)
+            : TRANSFER_COAST_COLOR.withAlpha(0.94)
       }
     });
   });
-
-  route.alternativeLaunchTrajectories.forEach((alternative, index) => {
-    viewer.entities.add({
-      id: `${ALTERNATIVE_ROUTE_ENTITY_PREFIX}${index}`,
-      name: `Alternative launch: ${formatDateTime(alternative.window.departureTimeIso)}`,
-      description: `${alternative.window.opportunity}; ${alternative.window.launchAzimuthDegrees.toFixed(1)}° launch azimuth.`,
-      polyline: {
-        positions: alternative.trajectory.map(statePositionToFixedCartesian),
-        width: 2,
-        material: new PolylineDashMaterialProperty({
-          color: Color.fromCssColorString(index === 0 ? "#a5b4fc" : "#f9a8d4").withAlpha(0.72),
-          dashLength: 14
-        })
-      }
-    });
-  });
-
-  if (route.targetTrajectory.length > 1) {
-    viewer.entities.add({
-      id: TARGET_ORBIT_ENTITY_ID,
-      name: `${route.targetName} propagated orbit`,
-      polyline: {
-        positions: route.targetTrajectory.map(statePositionToFixedCartesian),
-        width: 2,
-        material: new PolylineDashMaterialProperty({
-          color: Color.fromCssColorString("#58d7ff").withAlpha(0.86),
-          dashLength: 18
-        })
-      }
-    });
-  }
 
   if (route.targetSnapshot) {
     const snapshot = route.targetSnapshot;
@@ -1175,6 +1188,314 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
   }
 
   viewer.scene.requestRender();
+}
+
+function drawLaunchAscent(
+  viewer: Viewer,
+  legIndex: number,
+  legName: string,
+  description: string,
+  trajectory: TrajectoryPoint[]
+): void {
+  if (trajectory.length < 2) {
+    return;
+  }
+
+  viewer.entities.add({
+    id: `${ROUTE_ENTITY_PREFIX}${legIndex}-powered-ascent`,
+    name: `${legName} — powered ascent and orbital insertion`,
+    description,
+    polyline: {
+      positions: trajectory.map(statePositionToFixedCartesian),
+      width: MISSION_PATH_WIDTH,
+      material: new PolylineGlowMaterialProperty({
+        color: POWERED_ASCENT_COLOR.withAlpha(MISSION_PATH_ALPHA),
+        glowPower: MISSION_PATH_GLOW_POWER,
+        taperPower: 0.12
+      })
+    }
+  });
+}
+
+function drawParkingOrbitPhasingCoast(viewer: Viewer, route: RouteResult): void {
+  const ascentEnd = route.legs
+    .find((leg) => leg.type === "launch-ascent")
+    ?.trajectory.at(-1);
+  const transferStart = route.legs
+    .find((leg) => leg.type === "transfer")
+    ?.trajectory.at(0);
+
+  if (!ascentEnd || !transferStart) {
+    return;
+  }
+
+  const positions = getParkingOrbitPhasingCoastPositions(ascentEnd, transferStart);
+  if (positions.length < 2) {
+    return;
+  }
+
+  viewer.entities.add({
+    id: `${ROUTE_ENTITY_PREFIX}parking-orbit-phasing-coast`,
+    name: "Parking-orbit phasing coast",
+    description:
+      "Conceptual visual connection from the achieved insertion endpoint to the analytical transfer start. Phasing duration is not yet optimized or included in the route metrics.",
+    polyline: {
+      positions,
+      width: MISSION_PATH_WIDTH,
+      material: new PolylineGlowMaterialProperty({
+        color: PARKING_ORBIT_COAST_COLOR.withAlpha(MISSION_PATH_ALPHA),
+        glowPower: MISSION_PATH_GLOW_POWER,
+        taperPower: 1
+      })
+    }
+  });
+
+  addDirectionalChevrons(viewer, positions, {
+    entityPrefix: `${ROUTE_ENTITY_PREFIX}parking-orbit-chevron-`,
+    name: "Parking-orbit coast direction",
+    color: PARKING_ORBIT_COAST_COLOR
+  });
+}
+
+function drawTransferCoast(
+  viewer: Viewer,
+  legIndex: number,
+  legName: string,
+  description: string,
+  positions: Cartesian3[]
+): void {
+  viewer.entities.add({
+    id: `${ROUTE_ENTITY_PREFIX}${legIndex}-transfer-coast`,
+    name: legName,
+    description,
+    polyline: {
+      positions,
+      width: MISSION_PATH_WIDTH,
+      material: new PolylineGlowMaterialProperty({
+        color: TRANSFER_COAST_COLOR.withAlpha(MISSION_PATH_ALPHA),
+        glowPower: MISSION_PATH_GLOW_POWER,
+        taperPower: 1
+      })
+    }
+  });
+
+  addDirectionalChevrons(viewer, positions, {
+    entityPrefix: `${ROUTE_ENTITY_PREFIX}${legIndex}-transfer-chevron-`,
+    name: `${legName} direction`,
+    color: TRANSFER_COAST_COLOR
+  });
+}
+
+interface DirectionalChevronOptions {
+  entityPrefix: string;
+  name: string;
+  color: Color;
+}
+
+function addDirectionalChevrons(
+  viewer: Viewer,
+  positions: Cartesian3[],
+  options: DirectionalChevronOptions
+): void {
+  if (positions.length < 3) {
+    return;
+  }
+
+  let accumulatedAngle = 0;
+  let nextChevronAngle = ROUTE_CHEVRON_SPACING_RADIANS;
+  let chevronIndex = 0;
+
+  for (let index = 1; index < positions.length - 1; index += 1) {
+    const previousAxis = normalizeCartesian(positions[index - 1]);
+    const currentAxis = normalizeCartesian(positions[index]);
+    accumulatedAngle += Math.acos(
+      clamp(Cartesian3.dot(previousAxis, currentAxis), -1, 1)
+    );
+
+    if (accumulatedAngle < nextChevronAngle) {
+      continue;
+    }
+
+    const center = positions[index];
+    const radial = normalizeCartesian(center);
+    const chord = subtractCartesian(positions[index + 1], positions[index - 1]);
+    const tangentVector = subtractCartesian(
+      chord,
+      scaleCartesian(radial, Cartesian3.dot(chord, radial))
+    );
+
+    if (Cartesian3.magnitude(tangentVector) < 1e-6) {
+      nextChevronAngle += ROUTE_CHEVRON_SPACING_RADIANS;
+      continue;
+    }
+
+    const tangent = normalizeCartesian(tangentVector);
+    const lateral = normalizeCartesian(Cartesian3.cross(radial, tangent, new Cartesian3()));
+    const raisedCenter = addCartesian(
+      center,
+      scaleCartesian(radial, ROUTE_CHEVRON_LIFT_METERS)
+    );
+    const tip = addCartesian(
+      raisedCenter,
+      scaleCartesian(tangent, ROUTE_CHEVRON_HALF_LENGTH_METERS)
+    );
+    const rearCenter = subtractCartesian(
+      raisedCenter,
+      scaleCartesian(tangent, ROUTE_CHEVRON_HALF_LENGTH_METERS)
+    );
+    const rearLeft = addCartesian(
+      rearCenter,
+      scaleCartesian(lateral, ROUTE_CHEVRON_HALF_WIDTH_METERS)
+    );
+    const rearRight = subtractCartesian(
+      rearCenter,
+      scaleCartesian(lateral, ROUTE_CHEVRON_HALF_WIDTH_METERS)
+    );
+
+    viewer.entities.add({
+      id: `${options.entityPrefix}${chevronIndex}`,
+      name: options.name,
+      polyline: {
+        positions: [rearLeft, tip, rearRight],
+        width: 4,
+        material: new PolylineGlowMaterialProperty({
+          color: options.color.withAlpha(0.96),
+          glowPower: MISSION_PATH_GLOW_POWER,
+          taperPower: 1
+        })
+      }
+    });
+
+    chevronIndex += 1;
+    nextChevronAngle += ROUTE_CHEVRON_SPACING_RADIANS;
+  }
+}
+
+function drawFadingIssTransferPath(
+  viewer: Viewer,
+  name: string,
+  positions: Cartesian3[]
+): void {
+  const edgeCount = positions.length - 1;
+  if (edgeCount < 1) {
+    return;
+  }
+
+  const segmentCount = Math.min(ISS_TRANSFER_TRAIL_SEGMENT_COUNT, edgeCount);
+  const edgesPerSegment = Math.ceil(edgeCount / segmentCount);
+  const segments: Cartesian3[][] = [];
+
+  for (let startIndex = 0; startIndex < edgeCount; startIndex += edgesPerSegment) {
+    const endIndex = Math.min(startIndex + edgesPerSegment, edgeCount);
+    segments.push(positions.slice(startIndex, endIndex + 1));
+  }
+
+  segments.forEach((segmentPositions, segmentIndex) => {
+    const progress = segments.length === 1 ? 0.5 : segmentIndex / (segments.length - 1);
+    const opacity = Math.sin(Math.PI * progress);
+
+    if (opacity <= 0.001) {
+      return;
+    }
+
+    viewer.entities.add({
+      id: `${TARGET_ORBIT_ENTITY_PREFIX}glow-${segmentIndex}`,
+      name,
+      polyline: {
+        positions: segmentPositions,
+        width: 5.5,
+        material: new PolylineGlowMaterialProperty({
+          color: ISS_TRANSFER_PATH_COLOR.withAlpha(opacity * 0.78),
+          glowPower: 0.2,
+          taperPower: 1
+        })
+      }
+    });
+    viewer.entities.add({
+      id: `${TARGET_ORBIT_ENTITY_PREFIX}dash-${segmentIndex}`,
+      name,
+      polyline: {
+        positions: segmentPositions,
+        width: 3.5,
+        material: new PolylineDashMaterialProperty({
+          color: ISS_TRANSFER_PATH_COLOR.withAlpha(opacity),
+          dashLength: 12,
+          dashPattern: 0x1111
+        })
+      }
+    });
+  });
+}
+
+function getParkingOrbitPhasingCoastPositions(
+  ascentEnd: TrajectoryPoint,
+  transferStart: TrajectoryPoint
+): Cartesian3[] {
+  const startFixed = statePositionToFixedCartesian(ascentEnd);
+  const endFixed = statePositionToFixedCartesian(transferStart);
+  const startAxis = normalizeCartesian(startFixed);
+  const endAxis = normalizeCartesian(endFixed);
+  const startPosition = vectorToCartesian(ascentEnd.positionMeters);
+  const startVelocity = vectorToCartesian(ascentEnd.velocityMetersPerSecond);
+  const inertialNormal = Cartesian3.cross(startPosition, startVelocity, new Cartesian3());
+
+  if (Cartesian3.magnitude(inertialNormal) < 1e-6) {
+    return [];
+  }
+
+  const normalizedInertialNormal = normalizeCartesian(inertialNormal);
+  const fixedTransform = Transforms.computeTemeToPseudoFixedMatrix(
+    JulianDate.fromIso8601(ascentEnd.timestampIso),
+    new Matrix3()
+  );
+  const orbitNormal = normalizeCartesian(
+    Matrix3.multiplyByVector(fixedTransform, normalizedInertialNormal, new Cartesian3())
+  );
+  const projectedEndAxis = subtractCartesian(
+    endAxis,
+    scaleCartesian(orbitNormal, Cartesian3.dot(endAxis, orbitNormal))
+  );
+
+  if (Cartesian3.magnitude(projectedEndAxis) < 1e-6) {
+    return [];
+  }
+
+  const normalizedEndAxis = normalizeCartesian(projectedEndAxis);
+  const crossToEnd = Cartesian3.cross(startAxis, normalizedEndAxis, new Cartesian3());
+  const sine = Cartesian3.dot(orbitNormal, crossToEnd);
+  const cosine = clamp(Cartesian3.dot(startAxis, normalizedEndAxis), -1, 1);
+  let coastAngle = Math.atan2(sine, cosine);
+  if (coastAngle <= 1e-6) {
+    coastAngle += CesiumMath.TWO_PI;
+  }
+
+  const sampleCount = Math.max(12, Math.ceil((coastAngle / CesiumMath.TWO_PI) * 128) + 1);
+  const startRadius = Cartesian3.magnitude(startFixed);
+  const endRadius = Cartesian3.magnitude(endFixed);
+
+  return Array.from({ length: sampleCount }, (_, index) => {
+    if (index === sampleCount - 1) {
+      return endFixed;
+    }
+
+    const progress = index / (sampleCount - 1);
+    const angle = coastAngle * progress;
+    const cosineAtAngle = Math.cos(angle);
+    const sineAtAngle = Math.sin(angle);
+    const tangentAxis = Cartesian3.cross(orbitNormal, startAxis, new Cartesian3());
+    const rotatedAxis = addCartesian(
+      addCartesian(
+        scaleCartesian(startAxis, cosineAtAngle),
+        scaleCartesian(tangentAxis, sineAtAngle)
+      ),
+      scaleCartesian(
+        orbitNormal,
+        Cartesian3.dot(orbitNormal, startAxis) * (1 - cosineAtAngle)
+      )
+    );
+
+    return scaleCartesian(rotatedAxis, lerp(startRadius, endRadius, progress));
+  });
 }
 
 function updateRouteOutput(route: RouteResult): void {
@@ -1285,8 +1606,7 @@ function removeRouteEntities(viewer: Viewer): void {
   for (const entity of [...viewer.entities.values]) {
     if (
       entity.id.startsWith(ROUTE_ENTITY_PREFIX) ||
-      entity.id.startsWith(ALTERNATIVE_ROUTE_ENTITY_PREFIX) ||
-      entity.id === TARGET_ORBIT_ENTITY_ID ||
+      entity.id.startsWith(TARGET_ORBIT_ENTITY_PREFIX) ||
       entity.id === TARGET_ENTITY_ID
     ) {
       viewer.entities.remove(entity);
