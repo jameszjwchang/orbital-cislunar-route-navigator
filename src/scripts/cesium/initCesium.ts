@@ -122,9 +122,17 @@ const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
 const POWERED_ASCENT_COLOR = Color.fromCssColorString("#35D3FF");
 const PARKING_ORBIT_COAST_COLOR = Color.fromCssColorString("#9B8CFF");
 const TRANSFER_COAST_COLOR = Color.fromCssColorString("#FFB64D");
-const ISS_TRANSFER_PATH_COLOR = Color.fromCssColorString("#B8C4D0");
-const ISS_TRANSFER_PATH_MAX_ALPHA = 0.75;
-const ISS_TRANSFER_PATH_EDGE_FADE_FRACTION = 0.05;
+const ISS_TRANSFER_PATH_COLOR = Color.fromCssColorString("#AEBFD1");
+const ISS_TRANSFER_PATH_BASE_ALPHA = 0.36;
+const ISS_TRANSFER_PATH_RENDEZVOUS_ALPHA = 0.66;
+const ISS_TRANSFER_PATH_RENDEZVOUS_FADE_FRACTION = 0.05;
+const ISS_TRANSFER_PATH_EDGE_FADE_FRACTION = 0.03;
+const ISS_TRANSFER_PATH_WIDTH = 2.2;
+const ISS_TRANSFER_TICK_SPACING_RADIANS = CesiumMath.toRadians(5);
+const ISS_TRANSFER_TICK_HALF_LENGTH_METERS = 18_000;
+const ISS_TRANSFER_TICK_LIFT_METERS = 2_500;
+const ISS_TRANSFER_TICK_WIDTH = 1.25;
+const ISS_TRANSFER_TICK_ALPHA_FACTOR = 0.72;
 const ISS_RENDEZVOUS_MARKER_COLOR = Color.fromCssColorString("#FFE36E");
 const MISSION_PATH_WIDTH = 11;
 const MISSION_PATH_ALPHA = 0.94;
@@ -1439,20 +1447,111 @@ function drawIssRendezvousTrajectory(viewer: Viewer, route: RouteResult): void {
   const afterRendezvous = route.targetTrajectory
     .filter((state) => Date.parse(state.timestampIso) > rendezvousTimeMs)
     .map(statePositionToFixedCartesian);
+  const positions = [...beforeRendezvous, rendezvousPosition, ...afterRendezvous];
+  const rendezvousProgress = beforeRendezvous.length / (positions.length - 1);
 
-  addFadingIssTrail(
-    viewer,
-    [...beforeRendezvous, rendezvousPosition, ...afterRendezvous],
-    {
-      entityPrefix: `${TARGET_ORBIT_ENTITY_PREFIX}rendezvous-path-`,
-      name: `${route.targetName} rendezvous trajectory`,
-      plateauOpacity: ISS_TRANSFER_PATH_MAX_ALPHA,
-      edgeFadeFraction: ISS_TRANSFER_PATH_EDGE_FADE_FRACTION,
-      dashed: true,
-      color: ISS_TRANSFER_PATH_COLOR,
-      segmentCount: ISS_TRAIL_SEGMENT_COUNT
+  addFadingIssTrail(viewer, positions, {
+    entityPrefix: `${TARGET_ORBIT_ENTITY_PREFIX}rendezvous-path-`,
+    name: `${route.targetName} rendezvous trajectory`,
+    opacityAtProgress: (progress) =>
+      getIssTransferPathOpacity(progress, rendezvousProgress),
+    dashed: false,
+    color: ISS_TRANSFER_PATH_COLOR,
+    width: ISS_TRANSFER_PATH_WIDTH,
+    segmentCount: ISS_TRAIL_SEGMENT_COUNT
+  });
+  addIssTransferTextureTicks(viewer, positions, rendezvousProgress);
+}
+
+function addIssTransferTextureTicks(
+  viewer: Viewer,
+  positions: Cartesian3[],
+  rendezvousProgress: number
+): void {
+  let accumulatedAngle = 0;
+  let nextTickAngle = ISS_TRANSFER_TICK_SPACING_RADIANS;
+  let tickIndex = 0;
+
+  for (let index = 1; index < positions.length - 1; index += 1) {
+    const previousAxis = normalizeCartesian(positions[index - 1]);
+    const currentAxis = normalizeCartesian(positions[index]);
+    accumulatedAngle += Math.acos(
+      clamp(Cartesian3.dot(previousAxis, currentAxis), -1, 1)
+    );
+
+    if (accumulatedAngle < nextTickAngle) {
+      continue;
     }
+
+    const center = positions[index];
+    const radial = normalizeCartesian(center);
+    const chord = subtractCartesian(positions[index + 1], positions[index - 1]);
+    const tangentVector = subtractCartesian(
+      chord,
+      scaleCartesian(radial, Cartesian3.dot(chord, radial))
+    );
+
+    if (Cartesian3.magnitude(tangentVector) < 1e-6) {
+      nextTickAngle += ISS_TRANSFER_TICK_SPACING_RADIANS;
+      continue;
+    }
+
+    const tangent = normalizeCartesian(tangentVector);
+    const lateral = normalizeCartesian(Cartesian3.cross(radial, tangent, new Cartesian3()));
+    const raisedCenter = addCartesian(
+      center,
+      scaleCartesian(radial, ISS_TRANSFER_TICK_LIFT_METERS)
+    );
+    const tickOffset = scaleCartesian(lateral, ISS_TRANSFER_TICK_HALF_LENGTH_METERS);
+    const progress = index / (positions.length - 1);
+    const opacity =
+      getIssTransferPathOpacity(progress, rendezvousProgress) *
+      ISS_TRANSFER_TICK_ALPHA_FACTOR;
+
+    if (opacity > 0.01) {
+      viewer.entities.add({
+        id: `${TARGET_ORBIT_ENTITY_PREFIX}texture-tick-${tickIndex}`,
+        name: "ISS trajectory texture",
+        polyline: {
+          positions: [
+            subtractCartesian(raisedCenter, tickOffset),
+            addCartesian(raisedCenter, tickOffset)
+          ],
+          width: ISS_TRANSFER_TICK_WIDTH,
+          material: ISS_TRANSFER_PATH_COLOR.withAlpha(opacity)
+        }
+      });
+      tickIndex += 1;
+    }
+
+    nextTickAngle += ISS_TRANSFER_TICK_SPACING_RADIANS;
+  }
+}
+
+function getIssTransferPathOpacity(progress: number, rendezvousProgress: number): number {
+  const rendezvousDistance = Math.abs(progress - rendezvousProgress);
+  const rendezvousEmphasis =
+    1 -
+    smoothStep(
+      clamp(
+        rendezvousDistance / ISS_TRANSFER_PATH_RENDEZVOUS_FADE_FRACTION,
+        0,
+        1
+      )
+    );
+  const pathOpacity = lerp(
+    ISS_TRANSFER_PATH_BASE_ALPHA,
+    ISS_TRANSFER_PATH_RENDEZVOUS_ALPHA,
+    rendezvousEmphasis
   );
+  const fadeIn = smoothStep(
+    clamp(progress / ISS_TRANSFER_PATH_EDGE_FADE_FRACTION, 0, 1)
+  );
+  const fadeOut = smoothStep(
+    clamp((1 - progress) / ISS_TRANSFER_PATH_EDGE_FADE_FRACTION, 0, 1)
+  );
+
+  return pathOpacity * Math.min(fadeIn, fadeOut);
 }
 
 function getParkingOrbitPhasingCoastPositions(
@@ -1791,11 +1890,11 @@ interface IssTrailOptions {
   name: string;
   opacityAtStart?: number;
   opacityAtEnd?: number;
-  plateauOpacity?: number;
-  edgeFadeFraction?: number;
+  opacityAtProgress?: (progress: number) => number;
   dashed: boolean;
   color?: Color;
   segmentCount?: number;
+  width?: number;
 }
 
 function addFadingIssTrail(
@@ -1827,7 +1926,7 @@ function addFadingIssTrail(
       name: options.name,
       polyline: {
         positions: segmentPositions,
-        width: 3.5,
+        width: options.width ?? 3.5,
         material: options.dashed
           ? new PolylineDashMaterialProperty({
               color,
@@ -1841,15 +1940,10 @@ function addFadingIssTrail(
 }
 
 function getIssTrailOpacity(progress: number, options: IssTrailOptions): number {
-  if (options.plateauOpacity !== undefined && options.edgeFadeFraction !== undefined) {
-    const fadeFraction = Math.max(options.edgeFadeFraction, Number.EPSILON);
-    const fadeIn = smoothStep(clamp(progress / fadeFraction, 0, 1));
-    const fadeOut = smoothStep(clamp((1 - progress) / fadeFraction, 0, 1));
-
-    return options.plateauOpacity * Math.min(fadeIn, fadeOut);
-  }
-
-  return lerp(options.opacityAtStart ?? 1, options.opacityAtEnd ?? 1, progress);
+  return (
+    options.opacityAtProgress?.(progress) ??
+    lerp(options.opacityAtStart ?? 1, options.opacityAtEnd ?? 1, progress)
+  );
 }
 
 function getIssPulsePixelSize(): number {
