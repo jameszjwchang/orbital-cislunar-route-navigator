@@ -122,15 +122,18 @@ const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
 const POWERED_ASCENT_COLOR = Color.fromCssColorString("#35D3FF");
 const PARKING_ORBIT_COAST_COLOR = Color.fromCssColorString("#9B8CFF");
 const TRANSFER_COAST_COLOR = Color.fromCssColorString("#FFB64D");
-const ISS_TRANSFER_PATH_COLOR = Color.fromCssColorString("#FFE36E");
+const ISS_TRANSFER_PATH_COLOR = Color.fromCssColorString("#B8C4D0");
+const ISS_TRANSFER_PATH_MAX_ALPHA = 0.75;
+const ISS_TRANSFER_PATH_EDGE_FADE_FRACTION = 0.05;
+const ISS_RENDEZVOUS_MARKER_COLOR = Color.fromCssColorString("#FFE36E");
 const MISSION_PATH_WIDTH = 11;
 const MISSION_PATH_ALPHA = 0.94;
 const MISSION_PATH_GLOW_POWER = 0.1;
 const ROUTE_CHEVRON_SPACING_RADIANS = CesiumMath.toRadians(20);
-const ROUTE_CHEVRON_HALF_LENGTH_METERS = 54_000;
-const ROUTE_CHEVRON_HALF_WIDTH_METERS = 72_000;
+const ROUTE_CHEVRON_HALF_LENGTH_METERS = 50_000;
+const ROUTE_CHEVRON_HALF_WIDTH_METERS = 100_000;
 const ROUTE_CHEVRON_LIFT_METERS = 8_000;
-const ROUTE_CHEVRON_WIDTH = 10;
+const ROUTE_CHEVRON_WIDTH = 8;
 
 let activeRoute: RouteResult | null = null;
 let liveIssEntity: Entity | null = null;
@@ -1309,7 +1312,7 @@ function addRendezvousMarker(viewer: Viewer, position: Cartesian3): void {
       "Approximate intercept at the end of the analytical transfer. Proximity operations and docking are not modeled.",
     position,
     point: {
-      color: ISS_TRANSFER_PATH_COLOR,
+      color: ISS_RENDEZVOUS_MARKER_COLOR,
       outlineColor: Color.WHITE,
       outlineWidth: 2,
       pixelSize: 13,
@@ -1317,7 +1320,7 @@ function addRendezvousMarker(viewer: Viewer, position: Cartesian3): void {
     },
     label: {
       text: "ISS • RENDEZVOUS",
-      fillColor: ISS_TRANSFER_PATH_COLOR,
+      fillColor: ISS_RENDEZVOUS_MARKER_COLOR,
       font: "700 14px Arial, sans-serif",
       outlineColor: Color.BLACK,
       outlineWidth: 2,
@@ -1437,24 +1440,19 @@ function drawIssRendezvousTrajectory(viewer: Viewer, route: RouteResult): void {
     .filter((state) => Date.parse(state.timestampIso) > rendezvousTimeMs)
     .map(statePositionToFixedCartesian);
 
-  addFadingIssTrail(viewer, [...beforeRendezvous, rendezvousPosition], {
-    entityPrefix: `${TARGET_ORBIT_ENTITY_PREFIX}before-rendezvous-`,
-    name: `${route.targetName} path before rendezvous`,
-    opacityAtStart: 0,
-    opacityAtEnd: 1,
-    dashed: false,
-    color: ISS_TRANSFER_PATH_COLOR,
-    segmentCount: ISS_TRAIL_SEGMENT_COUNT / 2
-  });
-  addFadingIssTrail(viewer, [rendezvousPosition, ...afterRendezvous], {
-    entityPrefix: `${TARGET_ORBIT_ENTITY_PREFIX}after-rendezvous-`,
-    name: `${route.targetName} projected path after rendezvous`,
-    opacityAtStart: 1,
-    opacityAtEnd: 0,
-    dashed: true,
-    color: ISS_TRANSFER_PATH_COLOR,
-    segmentCount: ISS_TRAIL_SEGMENT_COUNT / 2
-  });
+  addFadingIssTrail(
+    viewer,
+    [...beforeRendezvous, rendezvousPosition, ...afterRendezvous],
+    {
+      entityPrefix: `${TARGET_ORBIT_ENTITY_PREFIX}rendezvous-path-`,
+      name: `${route.targetName} rendezvous trajectory`,
+      plateauOpacity: ISS_TRANSFER_PATH_MAX_ALPHA,
+      edgeFadeFraction: ISS_TRANSFER_PATH_EDGE_FADE_FRACTION,
+      dashed: true,
+      color: ISS_TRANSFER_PATH_COLOR,
+      segmentCount: ISS_TRAIL_SEGMENT_COUNT
+    }
+  );
 }
 
 function getParkingOrbitPhasingCoastPositions(
@@ -1791,8 +1789,10 @@ function drawIssTracker(
 interface IssTrailOptions {
   entityPrefix: string;
   name: string;
-  opacityAtStart: number;
-  opacityAtEnd: number;
+  opacityAtStart?: number;
+  opacityAtEnd?: number;
+  plateauOpacity?: number;
+  edgeFadeFraction?: number;
   dashed: boolean;
   color?: Color;
   segmentCount?: number;
@@ -1819,7 +1819,7 @@ function addFadingIssTrail(
 
   segments.forEach((segmentPositions, segmentIndex) => {
     const progress = segments.length === 1 ? 0 : segmentIndex / (segments.length - 1);
-    const opacity = lerp(options.opacityAtStart, options.opacityAtEnd, progress);
+    const opacity = getIssTrailOpacity(progress, options);
     const color = (options.color ?? Color.WHITE).withAlpha(opacity);
 
     viewer.entities.add({
@@ -1838,6 +1838,18 @@ function addFadingIssTrail(
       }
     });
   });
+}
+
+function getIssTrailOpacity(progress: number, options: IssTrailOptions): number {
+  if (options.plateauOpacity !== undefined && options.edgeFadeFraction !== undefined) {
+    const fadeFraction = Math.max(options.edgeFadeFraction, Number.EPSILON);
+    const fadeIn = smoothStep(clamp(progress / fadeFraction, 0, 1));
+    const fadeOut = smoothStep(clamp((1 - progress) / fadeFraction, 0, 1));
+
+    return options.plateauOpacity * Math.min(fadeIn, fadeOut);
+  }
+
+  return lerp(options.opacityAtStart ?? 1, options.opacityAtEnd ?? 1, progress);
 }
 
 function getIssPulsePixelSize(): number {
