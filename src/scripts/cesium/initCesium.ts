@@ -15,6 +15,7 @@ import {
   DistanceDisplayCondition,
   Entity,
   HeadingPitchRange,
+  HorizontalOrigin,
   ImageryLayer,
   Ion,
   IonWorldImageryStyle,
@@ -76,7 +77,6 @@ const ISS_FUTURE_TRAIL_ENTITY_PREFIX = "iss-live-future-";
 const ISS_TRACKING_WINDOW_SECONDS = 30 * 60;
 const ISS_TRACKING_SAMPLE_COUNT = 121;
 const ISS_TRAIL_SEGMENT_COUNT = 60;
-const ISS_TRANSFER_TRAIL_SEGMENT_COUNT = 60;
 const ISS_TRACKING_REFRESH_INTERVAL_MS = 60_000;
 const ISS_PULSE_RENDER_INTERVAL_MS = 125;
 const ISS_PULSE_PERIOD_MS = 4_000;
@@ -123,13 +123,14 @@ const POWERED_ASCENT_COLOR = Color.fromCssColorString("#35D3FF");
 const PARKING_ORBIT_COAST_COLOR = Color.fromCssColorString("#9B8CFF");
 const TRANSFER_COAST_COLOR = Color.fromCssColorString("#FFB64D");
 const ISS_TRANSFER_PATH_COLOR = Color.fromCssColorString("#FFE36E");
-const MISSION_PATH_WIDTH = 6;
+const MISSION_PATH_WIDTH = 11;
 const MISSION_PATH_ALPHA = 0.94;
-const MISSION_PATH_GLOW_POWER = 0.14;
+const MISSION_PATH_GLOW_POWER = 0.1;
 const ROUTE_CHEVRON_SPACING_RADIANS = CesiumMath.toRadians(20);
-const ROUTE_CHEVRON_HALF_LENGTH_METERS = 85_000;
-const ROUTE_CHEVRON_HALF_WIDTH_METERS = 52_000;
+const ROUTE_CHEVRON_HALF_LENGTH_METERS = 54_000;
+const ROUTE_CHEVRON_HALF_WIDTH_METERS = 72_000;
 const ROUTE_CHEVRON_LIFT_METERS = 8_000;
+const ROUTE_CHEVRON_WIDTH = 10;
 
 let activeRoute: RouteResult | null = null;
 let liveIssEntity: Entity | null = null;
@@ -959,7 +960,7 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
     event.preventDefault();
     clearSelectedLaunch(viewer);
     showLaunchWindowLoadingState();
-    void refreshLaunchSuggestions();
+    void refreshLaunchSuggestions(viewer);
   });
 
   autoLaunchWindow?.addEventListener("change", (event) => {
@@ -969,12 +970,9 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
 
   document.getElementById("launch-window-list")?.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-launch-time]");
-    if (!button?.dataset.launchTime) return;
+    if (!button) return;
 
-    const departureTimeIso = button.dataset.launchTime;
-    selectedLaunchWindowIso = departureTimeIso;
-    setSelectedLaunchWindowButton(button);
-    void refreshSelectedLaunch(viewer, departureTimeIso);
+    selectLaunchWindow(viewer, button);
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-cesium-action]").forEach((button) => {
@@ -1000,7 +998,7 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
   });
 }
 
-async function refreshLaunchSuggestions(): Promise<void> {
+async function refreshLaunchSuggestions(viewer: Viewer): Promise<void> {
   const refreshSequence = ++routeRefreshSequence;
 
   try {
@@ -1011,6 +1009,13 @@ async function refreshLaunchSuggestions(): Promise<void> {
     }
 
     updateLaunchWindowOutput(route);
+
+    const firstLaunchWindow = document.querySelector<HTMLButtonElement>(
+      "#launch-window-list [data-launch-time]"
+    );
+    if (firstLaunchWindow) {
+      selectLaunchWindow(viewer, firstLaunchWindow);
+    }
   } catch (error) {
     if (refreshSequence !== routeRefreshSequence) {
       return;
@@ -1019,6 +1024,15 @@ async function refreshLaunchSuggestions(): Promise<void> {
     console.error("Unable to calculate launch opportunities.", error);
     showLaunchWindowErrorState();
   }
+}
+
+function selectLaunchWindow(viewer: Viewer, button: HTMLButtonElement): void {
+  const departureTimeIso = button.dataset.launchTime;
+  if (!departureTimeIso) return;
+
+  selectedLaunchWindowIso = departureTimeIso;
+  setSelectedLaunchWindowButton(button);
+  void refreshSelectedLaunch(viewer, departureTimeIso);
 }
 
 async function refreshSelectedLaunch(viewer: Viewer, departureTimeIso: string): Promise<void> {
@@ -1104,11 +1118,7 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
   }
 
   if (route.targetTrajectory.length > 1) {
-    drawFadingIssTransferPath(
-      viewer,
-      `${route.targetName} propagated orbit`,
-      route.targetTrajectory.map(statePositionToFixedCartesian)
-    );
+    drawIssRendezvousTrajectory(viewer, route);
   }
 
   if (route.routeType === "earth-to-orbit") {
@@ -1284,6 +1294,41 @@ function drawTransferCoast(
     name: `${legName} direction`,
     color: TRANSFER_COAST_COLOR
   });
+
+  const rendezvousPosition = positions.at(-1);
+  if (rendezvousPosition) {
+    addRendezvousMarker(viewer, rendezvousPosition);
+  }
+}
+
+function addRendezvousMarker(viewer: Viewer, position: Cartesian3): void {
+  viewer.entities.add({
+    id: `${ROUTE_ENTITY_PREFIX}iss-rendezvous-marker`,
+    name: "Approximate ISS rendezvous point",
+    description:
+      "Approximate intercept at the end of the analytical transfer. Proximity operations and docking are not modeled.",
+    position,
+    point: {
+      color: ISS_TRANSFER_PATH_COLOR,
+      outlineColor: Color.WHITE,
+      outlineWidth: 2,
+      pixelSize: 13,
+      disableDepthTestDistance: Number.POSITIVE_INFINITY
+    },
+    label: {
+      text: "ISS • RENDEZVOUS",
+      fillColor: ISS_TRANSFER_PATH_COLOR,
+      font: "700 14px Arial, sans-serif",
+      outlineColor: Color.BLACK,
+      outlineWidth: 2,
+      pixelOffset: new Cartesian2(18, 0),
+      scaleByDistance: new NearFarScalar(100_000, 1.05, 24_000_000, 0.78),
+      distanceDisplayCondition: new DistanceDisplayCondition(0, 28_000_000),
+      horizontalOrigin: HorizontalOrigin.LEFT,
+      style: LabelStyle.FILL_AND_OUTLINE,
+      verticalOrigin: VerticalOrigin.CENTER
+    }
+  });
 }
 
 interface DirectionalChevronOptions {
@@ -1357,7 +1402,7 @@ function addDirectionalChevrons(
       name: options.name,
       polyline: {
         positions: [rearLeft, tip, rearRight],
-        width: 4,
+        width: ROUTE_CHEVRON_WIDTH,
         material: new PolylineGlowMaterialProperty({
           color: options.color.withAlpha(0.96),
           glowPower: MISSION_PATH_GLOW_POWER,
@@ -1371,59 +1416,44 @@ function addDirectionalChevrons(
   }
 }
 
-function drawFadingIssTransferPath(
-  viewer: Viewer,
-  name: string,
-  positions: Cartesian3[]
-): void {
-  const edgeCount = positions.length - 1;
-  if (edgeCount < 1) {
+function drawIssRendezvousTrajectory(viewer: Viewer, route: RouteResult): void {
+  const transferEnd = route.legs
+    .find((leg) => leg.type === "transfer")
+    ?.trajectory.at(-1);
+  if (!transferEnd || route.targetTrajectory.length < 2) {
     return;
   }
 
-  const segmentCount = Math.min(ISS_TRANSFER_TRAIL_SEGMENT_COUNT, edgeCount);
-  const edgesPerSegment = Math.ceil(edgeCount / segmentCount);
-  const segments: Cartesian3[][] = [];
-
-  for (let startIndex = 0; startIndex < edgeCount; startIndex += edgesPerSegment) {
-    const endIndex = Math.min(startIndex + edgesPerSegment, edgeCount);
-    segments.push(positions.slice(startIndex, endIndex + 1));
+  const rendezvousTimeMs = Date.parse(transferEnd.timestampIso);
+  if (!Number.isFinite(rendezvousTimeMs)) {
+    return;
   }
 
-  segments.forEach((segmentPositions, segmentIndex) => {
-    const progress = segments.length === 1 ? 0.5 : segmentIndex / (segments.length - 1);
-    const opacity = Math.sin(Math.PI * progress);
+  const rendezvousPosition = statePositionToFixedCartesian(transferEnd);
+  const beforeRendezvous = route.targetTrajectory
+    .filter((state) => Date.parse(state.timestampIso) < rendezvousTimeMs)
+    .map(statePositionToFixedCartesian);
+  const afterRendezvous = route.targetTrajectory
+    .filter((state) => Date.parse(state.timestampIso) > rendezvousTimeMs)
+    .map(statePositionToFixedCartesian);
 
-    if (opacity <= 0.001) {
-      return;
-    }
-
-    viewer.entities.add({
-      id: `${TARGET_ORBIT_ENTITY_PREFIX}glow-${segmentIndex}`,
-      name,
-      polyline: {
-        positions: segmentPositions,
-        width: 5.5,
-        material: new PolylineGlowMaterialProperty({
-          color: ISS_TRANSFER_PATH_COLOR.withAlpha(opacity * 0.78),
-          glowPower: 0.2,
-          taperPower: 1
-        })
-      }
-    });
-    viewer.entities.add({
-      id: `${TARGET_ORBIT_ENTITY_PREFIX}dash-${segmentIndex}`,
-      name,
-      polyline: {
-        positions: segmentPositions,
-        width: 3.5,
-        material: new PolylineDashMaterialProperty({
-          color: ISS_TRANSFER_PATH_COLOR.withAlpha(opacity),
-          dashLength: 12,
-          dashPattern: 0x1111
-        })
-      }
-    });
+  addFadingIssTrail(viewer, [...beforeRendezvous, rendezvousPosition], {
+    entityPrefix: `${TARGET_ORBIT_ENTITY_PREFIX}before-rendezvous-`,
+    name: `${route.targetName} path before rendezvous`,
+    opacityAtStart: 0,
+    opacityAtEnd: 1,
+    dashed: false,
+    color: ISS_TRANSFER_PATH_COLOR,
+    segmentCount: ISS_TRAIL_SEGMENT_COUNT / 2
+  });
+  addFadingIssTrail(viewer, [rendezvousPosition, ...afterRendezvous], {
+    entityPrefix: `${TARGET_ORBIT_ENTITY_PREFIX}after-rendezvous-`,
+    name: `${route.targetName} projected path after rendezvous`,
+    opacityAtStart: 1,
+    opacityAtEnd: 0,
+    dashed: true,
+    color: ISS_TRANSFER_PATH_COLOR,
+    segmentCount: ISS_TRAIL_SEGMENT_COUNT / 2
   });
 }
 
@@ -1764,6 +1794,8 @@ interface IssTrailOptions {
   opacityAtStart: number;
   opacityAtEnd: number;
   dashed: boolean;
+  color?: Color;
+  segmentCount?: number;
 }
 
 function addFadingIssTrail(
@@ -1776,7 +1808,7 @@ function addFadingIssTrail(
     return;
   }
 
-  const segmentCount = Math.min(ISS_TRAIL_SEGMENT_COUNT, edgeCount);
+  const segmentCount = Math.min(options.segmentCount ?? ISS_TRAIL_SEGMENT_COUNT, edgeCount);
   const edgesPerSegment = Math.ceil(edgeCount / segmentCount);
   const segments: Cartesian3[][] = [];
 
@@ -1788,7 +1820,7 @@ function addFadingIssTrail(
   segments.forEach((segmentPositions, segmentIndex) => {
     const progress = segments.length === 1 ? 0 : segmentIndex / (segments.length - 1);
     const opacity = lerp(options.opacityAtStart, options.opacityAtEnd, progress);
-    const color = Color.WHITE.withAlpha(opacity);
+    const color = (options.color ?? Color.WHITE).withAlpha(opacity);
 
     viewer.entities.add({
       id: `${options.entityPrefix}${segmentIndex}`,
