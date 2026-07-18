@@ -4,12 +4,20 @@ import { DEFAULT_FALCON_9_PARAMETERS, normalizeLaunchParameters, validateLaunchP
 import {
   getDefaultTargetForRouteType,
   getMockRoute,
+  getTargetOptionsForRouteType,
   isRouteType,
+  isTargetAvailableForRouteType,
   isTargetId
 } from "./mockRoute";
 import type { RouteRequest, RouteResult, RouteType, TargetId } from "./types";
 
-export { getDefaultTargetForRouteType, isRouteType, isTargetId };
+export {
+  getDefaultTargetForRouteType,
+  getTargetOptionsForRouteType,
+  isRouteType,
+  isTargetAvailableForRouteType,
+  isTargetId
+};
 
 export const DEFAULT_ROUTE_REQUEST: RouteRequest = {
   routeType: "earth-to-orbit",
@@ -22,7 +30,10 @@ export const DEFAULT_ROUTE_REQUEST: RouteRequest = {
 
 export async function getRoute(request: Partial<RouteRequest> = {}): Promise<RouteResult> {
   const routeType = request.routeType ?? DEFAULT_ROUTE_REQUEST.routeType;
-  const targetId = request.targetId ?? getDefaultTargetForRouteType(routeType);
+  const targetId =
+    request.targetId && isTargetAvailableForRouteType(request.targetId, routeType)
+      ? request.targetId
+      : getDefaultTargetForRouteType(routeType);
   const completeRequest: RouteRequest = {
     routeType,
     targetId,
@@ -46,5 +57,7 @@ export function getRouteTypeFallback(value: string | null): RouteType {
 }
 
 export function getTargetIdFallback(value: string | null, routeType: RouteType): TargetId {
-  return isTargetId(value) ? value : getDefaultTargetForRouteType(routeType);
+  return isTargetId(value) && isTargetAvailableForRouteType(value, routeType)
+    ? value
+    : getDefaultTargetForRouteType(routeType);
 }

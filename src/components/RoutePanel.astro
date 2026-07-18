@@ -1,8 +1,10 @@
 ---
 import { SPACEPORTS } from "@/lib/orbital/spaceports";
 import { DEFAULT_FALCON_9_PARAMETERS as f9 } from "@/lib/orbital/launchVehicles";
+import { getTargetOptionsForRouteType } from "@/lib/orbital/routePlanner";
 
 const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
+const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
 ---
 
 <aside class="control-panel route-panel" aria-labelledby="navigation-panel-title">
@@ -22,6 +24,10 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
       <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> Mission control</p>
       <h1 id="navigation-panel-title">Navigator</h1>
       <p class="panel-intro">Supports navs to the ISS</p>
+      <p class="time-zone-note" id="time-zone-note">
+        <strong>Time standard</strong>
+        <span>All dates and times use UTC (Zulu).</span>
+      </p>
     </div>
   </header>
 
@@ -52,8 +58,11 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
     <label class="field-group" for="target">
       <span>Target</span>
       <select id="target" name="targetId">
-        <option value="iss" selected>International Space Station</option>
-        <option value="moon">Moon</option>
+        {
+          initialTargetOptions.map((target) => (
+            <option value={target.id} selected>{target.name}</option>
+          ))
+        }
       </select>
     </label>
 
@@ -68,7 +77,13 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
 
     <label class="field-group" for="launch-time">
       <span>Launch time</span>
-      <input id="launch-time" name="launchTime" type="datetime-local" step="1" />
+      <input
+        id="launch-time"
+        name="launchTime"
+        type="datetime-local"
+        step="1"
+        aria-describedby="time-zone-note"
+      />
     </label>
 
     <label class="checkbox-field" for="auto-launch-window">

@@ -52,9 +52,16 @@ import {
   type LogarithmicZoomProfile
 } from "@/lib/logarithmicZoom";
 import {
+  formatDateTimeUtc,
+  parseUtcDateTimeInput,
+  toUtcDateTimeInputValue
+} from "@/lib/dateTime";
+import {
   getDefaultTargetForRouteType,
   getRoute,
+  getTargetOptionsForRouteType,
   isRouteType,
+  isTargetAvailableForRouteType,
   isTargetId
 } from "@/lib/orbital/routePlanner";
 import type {
@@ -952,14 +959,17 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
     launchTime.disabled = autoLaunchWindow?.checked ?? false;
   }
 
+  if (routeTypeSelect && targetSelect) {
+    updateTargetOptions(routeTypeSelect.value, targetSelect);
+  }
+
   routeForm?.addEventListener("input", () => {
     invalidateLaunchPlan(viewer);
   });
 
   routeTypeSelect?.addEventListener("change", () => {
-    const routeType = readRouteType();
     if (targetSelect) {
-      targetSelect.value = getDefaultTargetForRouteType(routeType);
+      updateTargetOptions(routeTypeSelect.value, targetSelect);
     }
   });
 
@@ -1185,7 +1195,7 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
     viewer.entities.add({
       id: TARGET_ENTITY_ID,
       name: snapshot.name,
-      description: `${snapshot.dataSource}. State epoch: ${snapshot.state.timestampIso}.`,
+      description: `${snapshot.dataSource}. State epoch: ${formatDateTimeUtc(snapshot.state.timestampIso)} UTC (Zulu).`,
       position: statePositionToFixedCartesian(snapshot.state),
       point: {
         color: Color.fromCssColorString("#58d7ff"),
@@ -1637,7 +1647,7 @@ function updateRouteOutput(route: RouteResult): void {
         : launch?.warning ?? "Launch inputs do not reach a stable parking orbit"
       : "Conceptual Moon route"
   );
-  setText("departure-time", formatDateTime(route.departureTimeIso));
+  setText("departure-time", formatDateTimeUtc(route.departureTimeIso));
   const ascentDuration = route.legs.find((leg) => leg.type === "launch-ascent")?.metrics.durationSeconds;
   const transferDuration = route.legs.find((leg) => leg.type === "transfer")?.metrics.durationSeconds;
   setText(
@@ -1712,7 +1722,7 @@ function updateRouteOutput(route: RouteResult): void {
   setText(
     "target-data-age",
     target
-      ? `${formatDateTime(target.dataEpochIso)} (${formatDataAge(target.dataAgeSeconds)} old)`
+      ? `${formatDateTimeUtc(target.dataEpochIso)} (${formatDataAge(target.dataAgeSeconds)} old)`
       : "Unavailable"
   );
   setText("model-type", route.legs[0]?.model.name ?? "Unavailable");
@@ -1724,7 +1734,7 @@ function updateRouteOutput(route: RouteResult): void {
   );
   const launchTimeInput = document.getElementById("launch-time") as HTMLInputElement | null;
   if (launchTimeInput && readAutoLaunchWindow()) {
-    launchTimeInput.value = toDateTimeLocalValue(new Date(route.departureTimeIso));
+    launchTimeInput.value = toUtcDateTimeInputValue(new Date(route.departureTimeIso));
     launchTimeInput.disabled = true;
   }
 }
@@ -1786,7 +1796,7 @@ async function initializeIssTracker(viewer: Viewer): Promise<void> {
       );
 
       drawIssTracker(viewer, past, future);
-      setText("iss-tracking-status", `Live estimate · ${formatTimeUtc(now)}`);
+      setText("iss-tracking-status", `Live estimate · ${formatDateTimeUtc(now)}`);
       if (focusButton) {
         focusButton.disabled = false;
       }
@@ -2418,16 +2428,6 @@ function formatDuration(durationSeconds: number): string {
   return `${minutes} min ${seconds.toString().padStart(2, "0")} s`;
 }
 
-function formatDateTime(value: string): string {
-  const date = new Date(value);
-
-  return Number.isNaN(date.getTime()) ? "Unavailable" : date.toISOString().replace(".000Z", "Z");
-}
-
-function formatTimeUtc(value: Date): string {
-  return `${value.toISOString().slice(11, 19)} UTC`;
-}
-
 function formatDataAge(ageSeconds: number): string {
   if (ageSeconds < 3_600) {
     return `${Math.max(Math.round(ageSeconds / 60), 0)} min`;
@@ -2449,9 +2449,24 @@ function readRouteType(): RouteType {
 }
 
 function readTargetId(): TargetId {
-  const selected = getSelect("target")?.value ?? getDefaultTargetForRouteType(readRouteType());
+  const routeType = readRouteType();
+  const selected = getSelect("target")?.value ?? getDefaultTargetForRouteType(routeType);
 
-  return isTargetId(selected) ? selected : getDefaultTargetForRouteType(readRouteType());
+  return isTargetId(selected) && isTargetAvailableForRouteType(selected, routeType)
+    ? selected
+    : getDefaultTargetForRouteType(routeType);
+}
+
+function updateTargetOptions(routeTypeValue: string, targetSelect: HTMLSelectElement): void {
+  const routeType = isRouteType(routeTypeValue) ? routeTypeValue : "earth-to-moon";
+  const options = getTargetOptionsForRouteType(routeType).map((target) => {
+    const option = document.createElement("option");
+    option.value = target.id;
+    option.textContent = target.name;
+    return option;
+  });
+
+  targetSelect.replaceChildren(...options);
 }
 
 function readAutoLaunchWindow(): boolean {
@@ -2464,8 +2479,7 @@ function readLaunchTime(): string {
   const input = document.getElementById("launch-time") as HTMLInputElement | null;
   if (!input?.value) return new Date().toISOString();
 
-  const date = new Date(input.value);
-  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+  return parseUtcDateTimeInput(input.value) ?? new Date().toISOString();
 }
 
 function readLaunchParameters(): LaunchSimulationParameters {
@@ -2556,7 +2570,7 @@ function updateLaunchWindowOutput(route: RouteResult): void {
     button.className = "launch-window-button";
     button.dataset.launchTime = window.departureTimeIso;
     button.setAttribute("aria-pressed", "false");
-    const time = createTextElement("strong", formatDateTime(window.departureTimeIso));
+    const time = createTextElement("strong", formatDateTimeUtc(window.departureTimeIso));
     const azimuth = createTextElement("span", `${window.launchAzimuthDegrees.toFixed(1)}° azimuth`);
     const detail = createTextElement(
       "small",
@@ -2633,11 +2647,6 @@ function createTextElement<K extends keyof HTMLElementTagNameMap>(
   element.textContent = value;
   if (className) element.className = className;
   return element;
-}
-
-function toDateTimeLocalValue(date: Date): string {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 19);
 }
 
 function formatKilometers(meters: number): string {

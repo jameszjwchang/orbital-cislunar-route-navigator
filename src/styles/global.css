@@ -296,6 +296,25 @@ h2 {
   line-height: 1.5;
 }
 
+.time-zone-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  margin: 2px 0 0;
+  border-left: 2px solid var(--accent);
+  padding-left: 9px;
+  color: var(--muted);
+  font-size: 0.62rem;
+  line-height: 1.4;
+}
+
+.time-zone-note strong {
+  color: var(--accent-bright);
+  font-size: 0.57rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .route-form {
   display: grid;
   gap: 14px;

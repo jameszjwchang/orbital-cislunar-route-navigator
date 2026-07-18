@@ -18,6 +18,16 @@ import { add, scale, sumPathLength } from "./vectors";
 const MOON_TRANSFER_SECONDS = 3.5 * 24 * 60 * 60;
 const MOON_SAMPLE_COUNT = 9;
 
+export interface MissionTargetOption {
+  id: TargetId;
+  name: string;
+}
+
+const TARGET_OPTIONS_BY_ROUTE_TYPE = {
+  "earth-to-orbit": [{ id: "iss", name: "International Space Station" }],
+  "earth-to-moon": [{ id: "moon", name: "Moon" }]
+} as const satisfies Record<RouteType, readonly MissionTargetOption[]>;
+
 const moonAssumptions: ModelAssumption[] = [
   {
     id: "mock-moon-path",
@@ -41,8 +51,21 @@ export function isTargetId(value: string | null): value is TargetId {
   return value === "iss" || value === "moon";
 }
 
+export function getTargetOptionsForRouteType(
+  routeType: RouteType
+): readonly MissionTargetOption[] {
+  return TARGET_OPTIONS_BY_ROUTE_TYPE[routeType];
+}
+
+export function isTargetAvailableForRouteType(
+  targetId: TargetId,
+  routeType: RouteType
+): boolean {
+  return getTargetOptionsForRouteType(routeType).some((target) => target.id === targetId);
+}
+
 export function getDefaultTargetForRouteType(routeType: RouteType): TargetId {
-  return routeType === "earth-to-orbit" ? "iss" : "moon";
+  return getTargetOptionsForRouteType(routeType)[0].id;
 }
 
 export function getMockRoute(request: RouteRequest): RouteResult {
