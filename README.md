@@ -48,12 +48,15 @@ preliminary route. It will not be launch guidance or a docking-quality trajector
   insertion altitude and speed, osculating perigee/apogee/inclination, peak proper
   acceleration, peak dynamic pressure, peak Mach within the modeled atmosphere,
   and approximate gravity/drag losses.
+- After insertion, an analytical circular parking-orbit coast solves for the
+  in-plane phase needed to begin the ideal ISS transfer. Its duration and path
+  length are included as a separate mission leg.
 - The parking-orbit-to-ISS leg remains an analytical Hohmann-style demonstration.
-  Its departure phase is not yet connected continuously to the achieved ascent
-  endpoint; rendezvous phasing is the next major dynamics task.
-- The displayed segment time is the sum of numerical ascent and the ideal
-  half-Hohmann transfer. It is not launch-to-docking mission elapsed time;
-  rendezvous phasing, proximity operations, and docking duration are excluded.
+  Parking-orbit phasing is included, but residual plane correction, operational
+  rendezvous targeting, and collision-avoidance constraints are not.
+- The displayed segment time is the sum of numerical ascent, parking-orbit
+  phasing, and the ideal half-Hohmann transfer. It is not launch-to-docking
+  mission elapsed time; proximity operations and docking duration are excluded.
 - The Earth-to-Moon route remains a clearly labeled visual mock.
 - Automated numerical tests cover standard-atmosphere reference values, ISS plane
   crossings, staged ascent, stable-orbit criteria, numerical state finiteness,
@@ -61,8 +64,8 @@ preliminary route. It will not be launch guidance or a docking-quality trajector
   metrics, and intercept-position matching.
 - The production build and automated tests pass as of July 14, 2026.
 - Day-specific weather/winds, six-degree-of-freedom attitude, detailed aerodynamics,
-  structural loads, engine transients, range safety, continuous rendezvous phasing,
-  proximity operations, and docking have not been implemented.
+  structural loads, engine transients, range safety, operational rendezvous
+  targeting, proximity operations, and docking have not been implemented.
 
 The orbital data source is [CelesTrak's GP query service](https://celestrak.org/NORAD/documentation/gp-data-formats.php),
 and browser-side propagation uses [satellite.js](https://github.com/shashwatak/satellite-js).

@@ -1142,10 +1142,6 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
     drawIssRendezvousTrajectory(viewer, route);
   }
 
-  if (route.routeType === "earth-to-orbit") {
-    drawParkingOrbitPhasingCoast(viewer, route);
-  }
-
   route.legs.forEach((leg, index) => {
     if (route.routeType === "earth-to-orbit" && leg.type === "launch-ascent") {
       drawLaunchAscent(
@@ -1161,6 +1157,17 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
     const positions = getLegPositions(viewer, route, leg.trajectory);
 
     if (positions.length < 2) {
+      return;
+    }
+
+    if (route.routeType === "earth-to-orbit" && leg.type === "parking-orbit-coast") {
+      drawParkingOrbitPhasingCoast(
+        viewer,
+        index,
+        leg.name,
+        `${leg.model.name}. ${leg.assumptions.map((item) => item.consequence).join(" ")}`,
+        positions
+      );
       return;
     }
 
@@ -1248,28 +1255,17 @@ function drawLaunchAscent(
   });
 }
 
-function drawParkingOrbitPhasingCoast(viewer: Viewer, route: RouteResult): void {
-  const ascentEnd = route.legs
-    .find((leg) => leg.type === "launch-ascent")
-    ?.trajectory.at(-1);
-  const transferStart = route.legs
-    .find((leg) => leg.type === "transfer")
-    ?.trajectory.at(0);
-
-  if (!ascentEnd || !transferStart) {
-    return;
-  }
-
-  const positions = getParkingOrbitPhasingCoastPositions(ascentEnd, transferStart);
-  if (positions.length < 2) {
-    return;
-  }
-
+function drawParkingOrbitPhasingCoast(
+  viewer: Viewer,
+  legIndex: number,
+  legName: string,
+  description: string,
+  positions: Cartesian3[]
+): void {
   viewer.entities.add({
-    id: `${ROUTE_ENTITY_PREFIX}parking-orbit-phasing-coast`,
-    name: "Parking-orbit phasing coast",
-    description:
-      "Conceptual visual connection from the achieved insertion endpoint to the analytical transfer start. Phasing duration is not yet optimized or included in the route metrics.",
+    id: `${ROUTE_ENTITY_PREFIX}${legIndex}-parking-orbit-phasing-coast`,
+    name: legName,
+    description,
     polyline: {
       positions,
       width: MISSION_PATH_WIDTH,
@@ -1282,7 +1278,7 @@ function drawParkingOrbitPhasingCoast(viewer: Viewer, route: RouteResult): void 
   });
 
   addDirectionalChevrons(viewer, positions, {
-    entityPrefix: `${ROUTE_ENTITY_PREFIX}parking-orbit-chevron-`,
+    entityPrefix: `${ROUTE_ENTITY_PREFIX}${legIndex}-parking-orbit-chevron-`,
     name: "Parking-orbit coast direction",
     color: PARKING_ORBIT_COAST_COLOR
   });
@@ -1325,9 +1321,9 @@ function drawTransferCoast(
 function addRendezvousMarker(viewer: Viewer, position: Cartesian3): void {
   viewer.entities.add({
     id: `${ROUTE_ENTITY_PREFIX}iss-rendezvous-marker`,
-    name: "Approximate ISS rendezvous point",
+    name: "Idealized ISS intercept point",
     description:
-      "Approximate intercept at the end of the analytical transfer. Proximity operations and docking are not modeled.",
+      "Mathematical position-and-velocity match at the end of the analytical transfer. A real rendezvous would target a safe stand-off point before proximity operations and docking.",
     position,
     point: {
       color: ISS_RENDEZVOUS_MARKER_COLOR,
@@ -1337,7 +1333,7 @@ function addRendezvousMarker(viewer: Viewer, position: Cartesian3): void {
       disableDepthTestDistance: Number.POSITIVE_INFINITY
     },
     label: {
-      text: "ISS • RENDEZVOUS",
+      text: "ISS • IDEAL INTERCEPT",
       fillColor: ISS_RENDEZVOUS_MARKER_COLOR,
       font: "700 14px Arial, sans-serif",
       outlineColor: Color.BLACK,
@@ -1564,77 +1560,6 @@ function getIssTransferPathOpacity(progress: number, rendezvousProgress: number)
   return pathOpacity * Math.min(fadeIn, fadeOut);
 }
 
-function getParkingOrbitPhasingCoastPositions(
-  ascentEnd: TrajectoryPoint,
-  transferStart: TrajectoryPoint
-): Cartesian3[] {
-  const startFixed = statePositionToFixedCartesian(ascentEnd);
-  const endFixed = statePositionToFixedCartesian(transferStart);
-  const startAxis = normalizeCartesian(startFixed);
-  const endAxis = normalizeCartesian(endFixed);
-  const startPosition = vectorToCartesian(ascentEnd.positionMeters);
-  const startVelocity = vectorToCartesian(ascentEnd.velocityMetersPerSecond);
-  const inertialNormal = Cartesian3.cross(startPosition, startVelocity, new Cartesian3());
-
-  if (Cartesian3.magnitude(inertialNormal) < 1e-6) {
-    return [];
-  }
-
-  const normalizedInertialNormal = normalizeCartesian(inertialNormal);
-  const fixedTransform = Transforms.computeTemeToPseudoFixedMatrix(
-    JulianDate.fromIso8601(ascentEnd.timestampIso),
-    new Matrix3()
-  );
-  const orbitNormal = normalizeCartesian(
-    Matrix3.multiplyByVector(fixedTransform, normalizedInertialNormal, new Cartesian3())
-  );
-  const projectedEndAxis = subtractCartesian(
-    endAxis,
-    scaleCartesian(orbitNormal, Cartesian3.dot(endAxis, orbitNormal))
-  );
-
-  if (Cartesian3.magnitude(projectedEndAxis) < 1e-6) {
-    return [];
-  }
-
-  const normalizedEndAxis = normalizeCartesian(projectedEndAxis);
-  const crossToEnd = Cartesian3.cross(startAxis, normalizedEndAxis, new Cartesian3());
-  const sine = Cartesian3.dot(orbitNormal, crossToEnd);
-  const cosine = clamp(Cartesian3.dot(startAxis, normalizedEndAxis), -1, 1);
-  let coastAngle = Math.atan2(sine, cosine);
-  if (coastAngle <= 1e-6) {
-    coastAngle += CesiumMath.TWO_PI;
-  }
-
-  const sampleCount = Math.max(12, Math.ceil((coastAngle / CesiumMath.TWO_PI) * 128) + 1);
-  const startRadius = Cartesian3.magnitude(startFixed);
-  const endRadius = Cartesian3.magnitude(endFixed);
-
-  return Array.from({ length: sampleCount }, (_, index) => {
-    if (index === sampleCount - 1) {
-      return endFixed;
-    }
-
-    const progress = index / (sampleCount - 1);
-    const angle = coastAngle * progress;
-    const cosineAtAngle = Math.cos(angle);
-    const sineAtAngle = Math.sin(angle);
-    const tangentAxis = Cartesian3.cross(orbitNormal, startAxis, new Cartesian3());
-    const rotatedAxis = addCartesian(
-      addCartesian(
-        scaleCartesian(startAxis, cosineAtAngle),
-        scaleCartesian(tangentAxis, sineAtAngle)
-      ),
-      scaleCartesian(
-        orbitNormal,
-        Cartesian3.dot(orbitNormal, startAxis) * (1 - cosineAtAngle)
-      )
-    );
-
-    return scaleCartesian(rotatedAxis, lerp(startRadius, endRadius, progress));
-  });
-}
-
 function updateRouteOutput(route: RouteResult): void {
   const target = route.targetSnapshot;
   const launch = route.launchSummary;
@@ -1643,19 +1568,22 @@ function updateRouteOutput(route: RouteResult): void {
     "route-status",
     target
       ? launch?.success
-        ? "Parking orbit reached; ideal ISS transfer is analytical and discontinuous"
+        ? "Parking orbit reached; phasing coast and ideal ISS transfer are analytical"
         : launch?.warning ?? "Launch inputs do not reach a stable parking orbit"
       : "Conceptual Moon route"
   );
   setText("departure-time", formatDateTimeUtc(route.departureTimeIso));
   const ascentDuration = route.legs.find((leg) => leg.type === "launch-ascent")?.metrics.durationSeconds;
+  const phasingDuration = route.legs.find((leg) => leg.type === "parking-orbit-coast")?.metrics.durationSeconds;
   const transferDuration = route.legs.find((leg) => leg.type === "transfer")?.metrics.durationSeconds;
   setText(
     "estimated-travel-time",
-    ascentDuration !== undefined && transferDuration !== undefined
+    ascentDuration !== undefined && phasingDuration !== undefined && transferDuration !== undefined
       ? `${formatDuration(route.metrics.durationSeconds)} (${formatDuration(
           ascentDuration
-        )} ascent + ${formatDuration(transferDuration)} ideal transfer)`
+        )} ascent + ${formatDuration(phasingDuration)} phasing + ${formatDuration(
+          transferDuration
+        )} ideal transfer)`
       : formatDuration(route.metrics.durationSeconds)
   );
   setText(
@@ -1729,7 +1657,7 @@ function updateRouteOutput(route: RouteResult): void {
   setText(
     "assumption-level",
     route.targetId === "iss"
-      ? "Numerical 3-DOF ascent; proprietary guidance, weather, range safety, rendezvous phasing, and docking excluded"
+      ? "Numerical 3-DOF ascent with analytical parking-orbit phasing; operational rendezvous, proximity operations, and docking excluded"
       : "Conceptual visualization only"
   );
   const launchTimeInput = document.getElementById("launch-time") as HTMLInputElement | null;

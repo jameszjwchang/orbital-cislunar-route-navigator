@@ -134,8 +134,12 @@ describe("Falcon 9 educational ascent", () => {
       launchParameters: DEFAULT_FALCON_9_PARAMETERS
     });
     const firstPoint = route.legs[0].trajectory[0];
+    const ascentLeg = route.legs.find((leg) => leg.type === "launch-ascent")!;
+    const phasingLeg = route.legs.find((leg) => leg.type === "parking-orbit-coast")!;
+    const transferLeg = route.legs.find((leg) => leg.type === "transfer")!;
 
     expect(route.legs[0].type).toBe("launch-ascent");
+    expect(route.legs[1].type).toBe("parking-orbit-coast");
     expect(route.launchWindows).toHaveLength(3);
     expect(route.alternativeLaunchTrajectories).toHaveLength(2);
     expect(route.launchSummary?.success).toBe(true);
@@ -146,6 +150,20 @@ describe("Falcon 9 educational ascent", () => {
     )).toBeCloseTo(6_378_137, 0);
     expect(route.metrics.propellantKilograms).toBeGreaterThan(500_000);
     expect(route.metrics.peakProperAccelerationG).toBeLessThanOrEqual(4.01);
+    expect(phasingLeg.metrics.durationSeconds).toBeGreaterThan(0);
+    expect(phasingLeg.metrics.durationSeconds).toBeLessThanOrEqual(72 * 60 * 60);
+    expect(phasingLeg.trajectory[0].timestampIso).toBe(
+      ascentLeg.trajectory.at(-1)?.timestampIso
+    );
+    expect(phasingLeg.trajectory.at(-1)?.timestampIso).toBe(
+      transferLeg.trajectory[0].timestampIso
+    );
+    expect(route.metrics.durationSeconds).toBeCloseTo(
+      ascentLeg.metrics.durationSeconds +
+        phasingLeg.metrics.durationSeconds +
+        transferLeg.metrics.durationSeconds,
+      6
+    );
   });
 
   it("rejects an overweight vehicle at the pad and creates no orbital route", () => {

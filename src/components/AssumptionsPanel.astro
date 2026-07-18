@@ -20,7 +20,12 @@ const assumptions: Assumption[] = [
   {
     title: "Launch opportunities are plane crossings",
     detail:
-      "Suggested times are when the rotating launch site crosses the propagated ISS orbital plane. Weather, range clearance, collision avoidance, and rendezvous phasing can invalidate them."
+      "Suggested times are when the rotating launch site crosses the propagated ISS orbital plane. Weather, range clearance, collision avoidance, and operational scheduling can invalidate them."
+  },
+  {
+    title: "Analytical parking-orbit phasing",
+    detail:
+      "After insertion, the modeled vehicle coasts in a circular parking orbit until its in-plane phase reaches the ideal Hohmann-transfer departure opportunity. This coast is included in the displayed time."
   },
   {
     title: "Analytical transfer",
@@ -30,7 +35,7 @@ const assumptions: Assumption[] = [
   {
     title: "Not an operational rendezvous",
     detail:
-      "The ascent is educational, not SpaceX flight software. It omits winds and weather, attitude dynamics, structural flex, engine transients, range safety, detailed aerodynamics, navigation uncertainty, collision avoidance, proximity operations, and docking. The parking-orbit-to-ISS phase is not yet continuous with the ascent endpoint."
+      "The ascent is educational, not SpaceX flight software. It omits winds and weather, attitude dynamics, structural flex, engine transients, range safety, detailed aerodynamics, navigation uncertainty, collision avoidance, close-range proximity operations, and docking."
   },
   {
     title: "Moon route is still a mock",

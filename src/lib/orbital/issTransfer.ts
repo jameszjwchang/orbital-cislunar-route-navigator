@@ -28,63 +28,23 @@ import {
   sumPathLength
 } from "./vectors";
 
-const PARKING_ORBIT_ALTITUDE_METERS = 200_000;
 const TRANSFER_SAMPLE_COUNT = 97;
 const SECONDS_PER_DAY = 86_400;
 
-const transferAssumptions: ModelAssumption[] = [
-  {
-    id: "parking-orbit-start",
-    title: "Starts in a 200 km parking orbit",
-    detail:
-      "The calculated route begins at an idealized point in a circular parking orbit in the ISS orbital plane.",
-    consequence:
-      "Travel from the selected launch site through atmospheric ascent is not included in the path or delta-v."
-  },
-  {
-    id: "constructed-departure-phase",
-    title: "Ideal departure phase",
-    detail:
-      "The parking-orbit departure point is constructed so the transfer reaches the SGP4-propagated ISS position at arrival.",
-    consequence:
-      "This is a transfer demonstration, not a search for an operational launch window or rendezvous opportunity."
-  },
-  {
-    id: "two-body-transfer",
-    title: "Two-body impulsive transfer",
-    detail:
-      "The transfer uses central Earth gravity and instantaneous departure and insertion burns.",
-    consequence:
-      "Atmospheric drag, J2, finite thrust, navigation errors, collision avoidance, and perturbations are omitted."
-  },
-  {
-    id: "no-docking",
-    title: "Orbit insertion is not docking",
-    detail:
-      "The second burn matches the propagated ISS velocity at the modeled intercept point.",
-    consequence:
-      "Proximity operations, safety corridors, docking geometry, and crewed-flight rules are not modeled."
-  }
-];
-
 export function buildIssTransferRoute(
   omm: IssOmmRecord,
-  request: RouteRequest
+  request: RouteRequest,
+  parkingRadiusOverrideMeters?: number
 ): RouteResult {
   const departure = parseDate(request.departureTimeIso);
-  const parkingRadius = EARTH_RADIUS_METERS + PARKING_ORBIT_ALTITUDE_METERS;
-  let arrivalRadius = magnitude(propagateIssState(omm, departure).positionMeters);
-  let transferDurationSeconds = getHohmannHalfPeriod(parkingRadius, arrivalRadius);
-  let arrival = new Date(departure.getTime() + transferDurationSeconds * 1_000);
-  let targetArrivalState = propagateIssState(omm, arrival);
-
-  // Two iterations are sufficient because the ISS radius changes only slightly over one transfer.
-  for (let iteration = 0; iteration < 2; iteration += 1) {
-    arrivalRadius = magnitude(targetArrivalState.positionMeters);
-    transferDurationSeconds = getHohmannHalfPeriod(parkingRadius, arrivalRadius);
-    arrival = new Date(departure.getTime() + transferDurationSeconds * 1_000);
-    targetArrivalState = propagateIssState(omm, arrival);
-  }
+  const parkingRadius = parkingRadiusOverrideMeters ??
+    EARTH_RADIUS_METERS + request.launchParameters.targetParkingAltitudeMeters;
+  const { transferDurationSeconds, targetArrivalState } = solveIdealIssTransferTiming(
+    omm,
+    departure,
+    parkingRadius
+  );
+  const transferAssumptions = createTransferAssumptions(parkingRadius);
 
   const transferTrajectory = sampleCoplanarTransfer(
     departure,
@@ -115,7 +75,7 @@ export function buildIssTransferRoute(
   const insertionMetrics = createMetrics(0, 0, insertionBurn);
   const transferLeg: MissionLeg = {
     id: "parking-orbit-to-iss-transfer",
-    name: "200 km parking orbit to ISS intercept",
+    name: `${formatAltitudeKilometers(parkingRadius)} parking orbit to ISS intercept`,
     type: "transfer",
     model: {
       name: "Coplanar Hohmann-style transfer",
@@ -169,6 +129,76 @@ export function buildIssTransferRoute(
     alternativeLaunchTrajectories: [],
     generatedAtIso: new Date().toISOString()
   };
+}
+
+export function solveIdealIssTransferTiming(
+  omm: IssOmmRecord,
+  departure: Date,
+  parkingRadiusMeters: number
+): { transferDurationSeconds: number; targetArrivalState: StateVector } {
+  let arrivalRadius = magnitude(propagateIssState(omm, departure).positionMeters);
+  let transferDurationSeconds = getHohmannHalfPeriod(
+    parkingRadiusMeters,
+    arrivalRadius
+  );
+  let arrival = new Date(departure.getTime() + transferDurationSeconds * 1_000);
+  let targetArrivalState = propagateIssState(omm, arrival);
+
+  // Two iterations are sufficient because the ISS radius changes only slightly over one transfer.
+  for (let iteration = 0; iteration < 2; iteration += 1) {
+    arrivalRadius = magnitude(targetArrivalState.positionMeters);
+    transferDurationSeconds = getHohmannHalfPeriod(
+      parkingRadiusMeters,
+      arrivalRadius
+    );
+    arrival = new Date(departure.getTime() + transferDurationSeconds * 1_000);
+    targetArrivalState = propagateIssState(omm, arrival);
+  }
+
+  return { transferDurationSeconds, targetArrivalState };
+}
+
+function createTransferAssumptions(parkingRadiusMeters: number): ModelAssumption[] {
+  const parkingAltitude = formatAltitudeKilometers(parkingRadiusMeters);
+
+  return [
+    {
+      id: "parking-orbit-start",
+      title: `Starts from the ${parkingAltitude} parking orbit`,
+      detail:
+        "The transfer begins at an analytically selected departure point. Ground-launch routes calculate a preceding parking-orbit phasing coast.",
+      consequence:
+        "The transfer burn remains impulsive and does not model finite engine duration or navigation dispersions."
+    },
+    {
+      id: "constructed-departure-phase",
+      title: "Analytical departure phase",
+      detail:
+        "The transfer departure point is selected so the half-Hohmann arc reaches the SGP4-propagated ISS position at arrival.",
+      consequence:
+        "This is an educational intercept solution, not an operational rendezvous plan."
+    },
+    {
+      id: "two-body-transfer",
+      title: "Two-body impulsive transfer",
+      detail:
+        "The transfer uses central Earth gravity and instantaneous departure and insertion burns.",
+      consequence:
+        "Atmospheric drag, J2, finite thrust, navigation errors, collision avoidance, and perturbations are omitted."
+    },
+    {
+      id: "no-docking",
+      title: "Orbit insertion is not docking",
+      detail:
+        "The second burn matches the propagated ISS velocity at the modeled intercept point.",
+      consequence:
+        "Proximity operations, safety corridors, docking geometry, and crewed-flight rules are not modeled."
+    }
+  ];
+}
+
+function formatAltitudeKilometers(parkingRadiusMeters: number): string {
+  return `${Math.round((parkingRadiusMeters - EARTH_RADIUS_METERS) / 1_000)} km`;
 }
 
 function sampleCoplanarTransfer(

@@ -2,6 +2,7 @@ import { createIssSnapshot, propagateIssState, type IssOmmRecord } from "./issEp
 import { buildIssTransferRoute } from "./issTransfer";
 import { simulateLaunchAscent } from "./launchAscent";
 import { findIssLaunchWindows, getLaunchSiteInertialState } from "./launchWindows";
+import { buildParkingOrbitPhasingLeg } from "./parkingOrbitPhasing";
 import { getSpaceportById } from "./spaceports";
 import type {
   AlternativeLaunchTrajectory,
@@ -59,10 +60,15 @@ export function buildIssGroundLaunchRoute(
     };
   }
 
-  const transfer = buildIssTransferRoute(omm, {
-    ...launchRequest,
-    departureTimeIso: ascent.insertionState.timestampIso
-  });
+  const phasing = buildParkingOrbitPhasingLeg(omm, ascent.insertionState);
+  const transfer = buildIssTransferRoute(
+    omm,
+    {
+      ...launchRequest,
+      departureTimeIso: phasing.transferDeparture.toISOString()
+    },
+    phasing.parkingRadiusMeters
+  );
   const alternativeLaunchTrajectories = buildAlternatives(
     omm,
     site.id,
@@ -70,23 +76,23 @@ export function buildIssGroundLaunchRoute(
     selectedWindow,
     request
   );
-  const metrics = combineMetrics(ascent.leg.metrics, transfer.metrics);
-  const connectionAssumption = {
-    id: "parking-orbit-phasing-pending",
-    title: "Parking-orbit phasing is not yet optimized",
-    detail:
-      "The numerical ascent reaches a parking-orbit state. The subsequent analytical ISS transfer still constructs its own ideal departure phase.",
-    consequence:
-      "The ascent is physical and starts at the pad, but the connection from parking orbit to the displayed ISS intercept is not yet a continuous rendezvous solution."
-  };
+  const metrics = combineMetrics(
+    ascent.leg.metrics,
+    phasing.leg.metrics,
+    transfer.metrics
+  );
 
   return {
     ...transfer,
     ...launchRequest,
     id: `iss-ground-launch-${selectedDeparture.toISOString()}`,
-    legs: [ascent.leg, ...transfer.legs],
+    legs: [ascent.leg, phasing.leg, ...transfer.legs],
     metrics,
-    assumptions: [...ascent.leg.assumptions, connectionAssumption, ...transfer.assumptions],
+    assumptions: [
+      ...ascent.leg.assumptions,
+      ...phasing.leg.assumptions,
+      ...transfer.assumptions
+    ],
     launchWindows,
     launchSummary: ascent.summary,
     alternativeLaunchTrajectories,
@@ -142,10 +148,16 @@ function getSelectedWindow(
   return findIssLaunchWindows(omm, site, new Date(departure.getTime() - 60_000), 1)[0] ?? null;
 }
 
-function combineMetrics(ascent: RouteMetrics, transfer: RouteMetrics): RouteMetrics {
+function combineMetrics(
+  ascent: RouteMetrics,
+  phasing: RouteMetrics,
+  transfer: RouteMetrics
+): RouteMetrics {
   return {
-    durationSeconds: ascent.durationSeconds + transfer.durationSeconds,
-    distanceMeters: ascent.distanceMeters + transfer.distanceMeters,
+    durationSeconds:
+      ascent.durationSeconds + phasing.durationSeconds + transfer.durationSeconds,
+    distanceMeters:
+      ascent.distanceMeters + phasing.distanceMeters + transfer.distanceMeters,
     deltaVMetersPerSecond: transfer.deltaVMetersPerSecond,
     propellantKilograms: ascent.propellantKilograms,
     peakProperAccelerationG: ascent.peakProperAccelerationG
