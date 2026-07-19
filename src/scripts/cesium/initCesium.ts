@@ -986,6 +986,7 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
 
   routeForm?.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (profileModeSelector) profileModeSelector.hidden = false;
     launchProfileRankings = null;
     clearSelectedLaunch(viewer);
     if (readRouteType() === "earth-to-orbit") {
@@ -2226,6 +2227,7 @@ function activateFocus(viewer: Viewer, mode: FocusMode, requestSequence: number)
 
 function releaseFocus(viewer: Viewer): void {
   prepareFocusChange(viewer, false);
+  setSelectedFocusButton(null);
 }
 
 function setIssPresentation(viewer: Viewer, showModel: boolean): void {
@@ -2245,6 +2247,7 @@ function setIssPresentation(viewer: Viewer, showModel: boolean): void {
 
 function focusEarth(viewer: Viewer): void {
   const requestSequence = prepareFocusChange(viewer, false);
+  setSelectedFocusButton("earth");
   applyEarthZoomLimits(viewer);
 
   viewer.camera.flyTo({
@@ -2266,6 +2269,7 @@ function focusEarth(viewer: Viewer): void {
 
 function focusMoon(viewer: Viewer): void {
   const requestSequence = prepareFocusChange(viewer, false);
+  setSelectedFocusButton("moon");
   applyMoonZoomLimits(viewer);
 
   viewer.camera.flyToBoundingSphere(new BoundingSphere(getMoonPositionFixed(viewer), MOON_RADIUS_METERS), {
@@ -2282,6 +2286,7 @@ function focusIss(viewer: Viewer): void {
   }
 
   const requestSequence = prepareFocusChange(viewer, true);
+  setSelectedFocusButton("iss");
   applyIssZoomLimits(viewer);
   const target = getFocusTarget(viewer, "iss");
   if (target) {
@@ -2292,6 +2297,15 @@ function focusIss(viewer: Viewer): void {
   }
   viewer.trackedEntity = liveIssEntity;
   activateFocus(viewer, "iss", requestSequence);
+}
+
+function setSelectedFocusButton(mode: FocusMode | null): void {
+  document
+    .querySelectorAll<HTMLButtonElement>('[data-cesium-action^="focus-"]')
+    .forEach((button) => {
+      const selected = button.dataset.cesiumAction === `focus-${mode}`;
+      button.setAttribute("aria-pressed", selected.toString());
+    });
 }
 
 function showFullRoute(viewer: Viewer): void {

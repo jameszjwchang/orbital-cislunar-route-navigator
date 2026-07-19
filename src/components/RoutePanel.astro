@@ -7,7 +7,7 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
 const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
 ---
 
-<aside class="control-panel route-panel" aria-labelledby="navigation-panel-title">
+<aside class="control-panel route-panel" aria-label="Route navigator controls">
   <header class="planner-header">
     <div class="brand-row">
       <div class="brand-lockup" aria-label="Orbital route navigation">
@@ -20,16 +20,17 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
       <a class="about-link" href={aboutUrl}>Mission brief <span aria-hidden="true">↗</span></a>
     </div>
 
-    <div class="panel-heading">
-      <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> Mission control</p>
-      <h1 id="navigation-panel-title">Navigator</h1>
-      <p class="panel-intro">Supports navs to the ISS</p>
-      <p class="time-zone-note" id="time-zone-note">
-        <strong>Time standard</strong>
-        <span>All dates and times use UTC (Zulu).</span>
-      </p>
-    </div>
   </header>
+
+  <section class="view-controls" aria-labelledby="view-controls-title">
+    <h2 id="view-controls-title">View controls</h2>
+    <div class="camera-actions" aria-label="Camera focus">
+      <button type="button" data-cesium-action="focus-earth" aria-pressed="true">Focus Earth</button>
+      <button type="button" data-cesium-action="focus-iss" aria-pressed="false" disabled>Focus ISS</button>
+      <button type="button" data-cesium-action="focus-moon" aria-pressed="false">Focus Moon</button>
+      <button type="button" data-cesium-action="show-full-route" disabled>Show Full Route</button>
+    </div>
+  </section>
 
   <form class="route-form" aria-label="Route controls">
     <p class="form-section-label"><span>01</span> Mission architecture</p>
@@ -84,7 +85,7 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
         placeholder="YYYY-MM-DD HH:mm:ss UTC"
         pattern="[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} UTC"
         title="Use YYYY-MM-DD HH:mm:ss UTC"
-        aria-describedby="time-zone-note launch-time-format"
+        aria-describedby="launch-time-format"
         autocomplete="off"
         spellcheck="false"
         required
@@ -179,7 +180,7 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
     </button>
   </form>
 
-  <fieldset class="profile-mode-selector" id="rendezvous-profile-mode">
+  <fieldset class="profile-mode-selector" id="rendezvous-profile-mode" hidden>
     <legend>Rendezvous objective</legend>
     <div class="profile-mode-options">
       <label>
@@ -210,13 +211,6 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
     </div>
     <div id="launch-window-list" class="launch-window-list"></div>
   </section>
-
-  <div class="camera-actions" aria-label="Camera controls">
-    <button type="button" data-cesium-action="focus-earth">Focus Earth</button>
-    <button type="button" data-cesium-action="focus-iss" disabled>Focus ISS</button>
-    <button type="button" data-cesium-action="focus-moon">Focus Moon</button>
-    <button type="button" data-cesium-action="show-full-route" disabled>Show Full Route</button>
-  </div>
 
   <section class="iss-tracking" aria-label="ISS live tracking legend">
     <div class="iss-tracking-heading">
