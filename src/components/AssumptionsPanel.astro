@@ -20,22 +20,22 @@ const assumptions: Assumption[] = [
   {
     title: "Launch opportunities are plane crossings",
     detail:
-      "Suggested times are when the rotating launch site crosses the propagated ISS orbital plane. Weather, range clearance, collision avoidance, and operational scheduling can invalidate them."
+      "Suggested times are when the rotating launch site crosses the propagated ISS orbital plane. Every listed site's absolute latitude is below the ISS inclination, so direct plane geometry is feasible, but weather, range clearance, launch infrastructure, collision avoidance, and operational scheduling can invalidate an opportunity."
   },
   {
-    title: "Analytical parking-orbit phasing",
+    title: "Numerical parking-orbit phasing",
     detail:
-      "After insertion, the modeled vehicle coasts in a circular parking orbit until its in-plane phase reaches the ideal Hohmann-transfer departure opportunity. This coast is included in the displayed time."
+      "Across plane crossings in the next 72 hours, each achieved insertion state is propagated with central gravity and Earth J2. Fastest minimizes time within a delta-v reserve, minimum fuel minimizes the two-burn requirement, and balanced scores delta-v together with elapsed time. All modes screen transfer periapsis at 180 km; none is a docking timeline."
   },
   {
-    title: "Analytical transfer",
+    title: "Continuous Lambert transfer",
     detail:
-      "The orange path is a two-body, coplanar Hohmann-style transfer designed to meet the propagated ISS position. Its roughly half-orbit duration is an ideal transfer-segment time, not launch-to-docking elapsed time."
+      "The orange path starts at the propagated parking-orbit endpoint and uses a three-dimensional Lambert solution to meet the SGP4 ISS position. Burns remain impulsive and spacecraft propulsion is not modeled."
   },
   {
     title: "Not an operational rendezvous",
     detail:
-      "The ascent is educational, not SpaceX flight software. It omits winds and weather, attitude dynamics, structural flex, engine transients, range safety, detailed aerodynamics, navigation uncertainty, collision avoidance, close-range proximity operations, and docking."
+      "The ascent is educational, not SpaceX flight software. Max-Q is a best-effort throttle target and any exceedance is reported. The route omits winds and weather, attitude dynamics, structural flex, engine transients, range safety, detailed aerodynamics, spacecraft propulsion, navigation uncertainty, collision avoidance, close-range proximity operations, and docking."
   },
   {
     title: "Moon route is still a mock",

@@ -14,7 +14,7 @@ export const DEFAULT_FALCON_9_PARAMETERS: LaunchSimulationParameters = {
   targetParkingAltitudeMeters: 200_000,
   maximumProperAccelerationG: 4,
   maximumDynamicPressurePascals: 35_000,
-  integrationTimeStepSeconds: 0.5,
+  integrationTimeStepSeconds: 0.1,
   stage1: {
     name: "Falcon 9 first stage (9 x M1D)",
     dryMassKilograms: 27_200,
@@ -80,12 +80,26 @@ export function validateLaunchParameters(parameters: LaunchSimulationParameters)
     }
   }
 
-  if (parameters.integrationTimeStepSeconds > 2) {
-    throw new Error("Integration time step must be 2 seconds or less.");
+  if (
+    parameters.integrationTimeStepSeconds < 0.025 ||
+    parameters.integrationTimeStepSeconds > 0.1
+  ) {
+    throw new Error("Integration time step must be between 0.025 and 0.1 seconds.");
+  }
+
+  if (
+    parameters.targetParkingAltitudeMeters < 185_000 ||
+    parameters.targetParkingAltitudeMeters > 1_000_000
+  ) {
+    throw new Error("Parking altitude must be between 185 km and 1,000 km.");
   }
 
   for (const stage of [parameters.stage1, parameters.stage2]) {
-    if (stage.minimumThrottle <= 0 || stage.minimumThrottle > 1) {
+    if (
+      !Number.isFinite(stage.minimumThrottle) ||
+      stage.minimumThrottle <= 0 ||
+      stage.minimumThrottle > 1
+    ) {
       throw new Error(`${stage.name} minimum throttle must be between 0 and 1.`);
     }
   }

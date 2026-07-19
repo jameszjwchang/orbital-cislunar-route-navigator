@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import issOmmPayload from "../../../public/data/iss-omm.json";
 import { propagateIssState, type IssOmmRecord } from "./issEphemeris";
+import { wgs84GeodeticHeightMeters } from "./earthGeometry";
 import { simulateLaunchAscent } from "./launchAscent";
 import { buildIssGroundLaunchRoute } from "./issLaunchRoute";
-import { DEFAULT_FALCON_9_PARAMETERS } from "./launchVehicles";
+import {
+  DEFAULT_FALCON_9_PARAMETERS,
+  validateLaunchParameters
+} from "./launchVehicles";
 import { findIssLaunchWindows, getLaunchSiteInertialState } from "./launchWindows";
-import { getSpaceportById } from "./spaceports";
+import { SPACEPORTS, getSpaceportById } from "./spaceports";
 import { getStandardAtmosphere } from "./standardAtmosphere";
-import { cross, normalize } from "./vectors";
+import { cross, distance, dot, normalize } from "./vectors";
 
 const omm = issOmmPayload[0] as IssOmmRecord;
 const site = getSpaceportById("kennedy-space-center");
@@ -45,6 +49,34 @@ describe("ISS plane launch windows", () => {
 });
 
 describe("Falcon 9 educational ascent", () => {
+  it("rejects parking altitudes below the supported no-drag model bound", () => {
+    expect(() => validateLaunchParameters({
+      ...DEFAULT_FALCON_9_PARAMETERS,
+      targetParkingAltitudeMeters: 140_000
+    })).toThrow(/between 185 km and 1,000 km/);
+  });
+
+  it("rejects integration steps outside the bounded accuracy/performance range", () => {
+    expect(() => validateLaunchParameters({
+      ...DEFAULT_FALCON_9_PARAMETERS,
+      integrationTimeStepSeconds: 0.001
+    })).toThrow(/between 0.025 and 0.1 seconds/);
+    expect(() => validateLaunchParameters({
+      ...DEFAULT_FALCON_9_PARAMETERS,
+      integrationTimeStepSeconds: 0.101
+    })).toThrow(/between 0.025 and 0.1 seconds/);
+  });
+
+  it("rejects non-finite engine throttle bounds", () => {
+    expect(() => validateLaunchParameters({
+      ...DEFAULT_FALCON_9_PARAMETERS,
+      stage1: {
+        ...DEFAULT_FALCON_9_PARAMETERS.stage1,
+        minimumThrottle: Number.NaN
+      }
+    })).toThrow(/minimum throttle/);
+  });
+
   it("integrates a finite staged ground-to-orbit trajectory", () => {
     const departure = new Date(findIssLaunchWindows(omm, site, searchStart, 1)[0].departureTimeIso);
     const target = propagateIssState(omm, departure);
@@ -70,6 +102,25 @@ describe("Falcon 9 educational ascent", () => {
     expect(result.summary.initialThrustToWeightRatio).toBeGreaterThan(1);
     expect(result.summary.success).toBe(true);
     expect(result.summary.failureReason).toBeNull();
+    expect(result.summary.dynamicPressureTargetPascals).toBe(
+      DEFAULT_FALCON_9_PARAMETERS.maximumDynamicPressurePascals
+    );
+    expect(result.summary.dynamicPressureTargetExceeded).toBe(
+      result.summary.peakDynamicPressurePascals >
+        result.summary.dynamicPressureTargetPascals
+    );
+    if (result.summary.dynamicPressureTargetExceeded) {
+      expect(result.summary.warning).toMatch(/Max-Q throttle target was exceeded/);
+    }
+    expect(result.leg.metrics.ascentDeliveredMetersPerSecond).toBeGreaterThan(8_000);
+    expect(result.leg.metrics.ascentDeliveredMetersPerSecond).toBeLessThan(12_000);
+    expect(result.leg.metrics.impulsiveManeuversMetersPerSecond).toBe(0);
+    expect(result.leg.metrics.totalModeledMetersPerSecond).toBe(
+      result.leg.metrics.ascentDeliveredMetersPerSecond
+    );
+    expect(result.leg.metrics.deltaVMetersPerSecond).toBe(
+      result.leg.metrics.totalModeledMetersPerSecond
+    );
     expect(
       result.summary.propellantConsumedKilograms +
         result.summary.propellantRemainingKilograms
@@ -77,6 +128,7 @@ describe("Falcon 9 educational ascent", () => {
     expect(result.summary.achievedPerigeeAltitudeMeters).toBeGreaterThan(190_000);
     expect(result.summary.achievedApogeeAltitudeMeters).toBeLessThan(350_000);
     expect(result.summary.achievedInclinationDegrees).toBeCloseTo(Number(omm.INCLINATION), 0);
+    expect(result.summary.achievedPlaneAlignmentErrorDegrees).toBeLessThan(1);
     expect(result.leg.trajectory.every((point) =>
       Number.isFinite(point.positionMeters.x) &&
       Number.isFinite(point.positionMeters.y) &&
@@ -84,44 +136,143 @@ describe("Falcon 9 educational ascent", () => {
     )).toBe(true);
   });
 
+  it("accepts the supported 185 km lower parking-orbit boundary", () => {
+    const departure = new Date(findIssLaunchWindows(omm, site, searchStart, 1)[0].departureTimeIso);
+    const target = propagateIssState(omm, departure);
+    const siteState = getLaunchSiteInertialState(site, departure);
+    const result = simulateLaunchAscent(
+      departure,
+      siteState.positionMeters,
+      siteState.velocityMetersPerSecond,
+      normalize(cross(target.positionMeters, target.velocityMetersPerSecond)),
+      {
+        ...DEFAULT_FALCON_9_PARAMETERS,
+        targetParkingAltitudeMeters: 185_000
+      }
+    );
+
+    expect({
+      success: result.summary.success,
+      perigee: result.summary.achievedPerigeeAltitudeMeters,
+      apogee: result.summary.achievedApogeeAltitudeMeters,
+      propellantRemaining: result.summary.propellantRemainingKilograms
+    }).toEqual({
+      success: true,
+      perigee: expect.any(Number),
+      apogee: expect.any(Number),
+      propellantRemaining: expect.any(Number)
+    });
+    expect(result.summary.achievedPerigeeAltitudeMeters).toBeGreaterThanOrEqual(180_000);
+    expect(result.summary.achievedApogeeAltitudeMeters).toBeLessThanOrEqual(215_000);
+  });
+
+  it.each(SPACEPORTS.map((spaceport) => [spaceport.name, spaceport.id] as const))(
+    "reaches the ISS parking-orbit plane from %s at its next plane crossing",
+    (_spaceportName, spaceportId) => {
+      const launchSite = getSpaceportById(spaceportId);
+      const departure = new Date(
+        findIssLaunchWindows(omm, launchSite, searchStart, 1)[0].departureTimeIso
+      );
+      const target = propagateIssState(omm, departure);
+      const siteState = getLaunchSiteInertialState(launchSite, departure);
+      const result = simulateLaunchAscent(
+        departure,
+        siteState.positionMeters,
+        siteState.velocityMetersPerSecond,
+        normalize(cross(target.positionMeters, target.velocityMetersPerSecond)),
+        DEFAULT_FALCON_9_PARAMETERS
+      );
+      const restart = result.leg.trajectory.find(
+        (point) => point.label === "Second-stage restart"
+      );
+
+      expect(result.summary.success).toBe(true);
+      expect(result.summary.achievedPlaneAlignmentErrorDegrees).toBeLessThan(1);
+      expect(result.summary.achievedPerigeeAltitudeMeters).toBeGreaterThanOrEqual(180_000);
+      expect(result.summary.achievedApogeeAltitudeMeters).toBeLessThanOrEqual(230_000);
+      expect(restart).toBeDefined();
+      expect(Math.abs(
+        restart
+          ? dot(
+              restart.velocityMetersPerSecond,
+              normalize(restart.positionMeters)
+            )
+          : Number.POSITIVE_INFINITY
+      )).toBeLessThan(1e-6);
+    }
+  );
+
+  it.each([
+    ["Starbase / Boca Chica", "starbase-boca-chica"],
+    ["Wenchang Space Launch Site", "wenchang"]
+  ] as const)("builds a continuous ISS intercept route from %s", (
+    _spaceportName,
+    launchSiteId
+  ) => {
+    const route = buildIssGroundLaunchRoute(omm, {
+      routeType: "earth-to-orbit",
+      launchSiteId,
+      targetId: "iss",
+      departureTimeIso: searchStart.toISOString(),
+      autoSelectLaunchWindow: true,
+      rendezvousProfileMode: "balanced",
+      launchParameters: DEFAULT_FALCON_9_PARAMETERS
+    });
+
+    expect(route.launchSummary?.success).toBe(true);
+    expect(route.planningFailure).toBeNull();
+    expect(route.legs.map((leg) => leg.type)).toEqual([
+      "launch-ascent",
+      "parking-orbit-coast",
+      "transfer",
+      "orbit-insertion"
+    ]);
+  });
+
   it("is numerically stable when the RK4 step is halved", () => {
     const departure = new Date(findIssLaunchWindows(omm, site, searchStart, 1)[0].departureTimeIso);
     const target = propagateIssState(omm, departure);
     const siteState = getLaunchSiteInertialState(site, departure);
     const normal = normalize(cross(target.positionMeters, target.velocityMetersPerSecond));
-    const halfSecond = simulateLaunchAscent(
+    const tenthSecond = simulateLaunchAscent(
       departure,
       siteState.positionMeters,
       siteState.velocityMetersPerSecond,
       normal,
-      DEFAULT_FALCON_9_PARAMETERS
+      { ...DEFAULT_FALCON_9_PARAMETERS, integrationTimeStepSeconds: 0.1 }
     );
-    const quarterSecond = simulateLaunchAscent(
+    const twentiethSecond = simulateLaunchAscent(
       departure,
       siteState.positionMeters,
       siteState.velocityMetersPerSecond,
       normal,
-      { ...DEFAULT_FALCON_9_PARAMETERS, integrationTimeStepSeconds: 0.25 }
+      { ...DEFAULT_FALCON_9_PARAMETERS, integrationTimeStepSeconds: 0.05 }
     );
 
     expect(
       Math.abs(
-        halfSecond.summary.achievedPerigeeAltitudeMeters -
-          quarterSecond.summary.achievedPerigeeAltitudeMeters
+        tenthSecond.summary.achievedPerigeeAltitudeMeters -
+          twentiethSecond.summary.achievedPerigeeAltitudeMeters
       )
-    ).toBeLessThan(4_000);
+    ).toBeLessThan(10);
     expect(
       Math.abs(
-        halfSecond.summary.achievedApogeeAltitudeMeters -
-          quarterSecond.summary.achievedApogeeAltitudeMeters
+        tenthSecond.summary.achievedApogeeAltitudeMeters -
+          twentiethSecond.summary.achievedApogeeAltitudeMeters
       )
-    ).toBeLessThan(3_000);
+    ).toBeLessThan(5);
     expect(
       Math.abs(
-        halfSecond.summary.propellantConsumedKilograms -
-          quarterSecond.summary.propellantConsumedKilograms
+        tenthSecond.summary.propellantConsumedKilograms -
+          twentiethSecond.summary.propellantConsumedKilograms
       )
-    ).toBeLessThan(500);
+    ).toBeLessThan(0.01);
+    expect(
+      Math.abs(
+        (tenthSecond.leg.metrics.ascentDeliveredMetersPerSecond ?? 0) -
+          (twentiethSecond.leg.metrics.ascentDeliveredMetersPerSecond ?? 0)
+      )
+    ).toBeLessThan(0.01);
   });
 
   it("builds a ground-origin route with launch alternatives and ascent metrics", () => {
@@ -131,24 +282,31 @@ describe("Falcon 9 educational ascent", () => {
       targetId: "iss",
       departureTimeIso: searchStart.toISOString(),
       autoSelectLaunchWindow: true,
+      rendezvousProfileMode: "balanced",
       launchParameters: DEFAULT_FALCON_9_PARAMETERS
     });
     const firstPoint = route.legs[0].trajectory[0];
     const ascentLeg = route.legs.find((leg) => leg.type === "launch-ascent")!;
     const phasingLeg = route.legs.find((leg) => leg.type === "parking-orbit-coast")!;
     const transferLeg = route.legs.find((leg) => leg.type === "transfer")!;
+    const insertionLeg = route.legs.find((leg) => leg.type === "orbit-insertion")!;
+    const ascentEnd = ascentLeg.trajectory.at(-1)!;
+    const phasingStart = phasingLeg.trajectory[0];
+    const phasingEnd = phasingLeg.trajectory.at(-1)!;
+    const transferStart = transferLeg.trajectory[0];
+    const transferEnd = transferLeg.trajectory.at(-1)!;
+    const insertionState = insertionLeg.trajectory[0];
 
     expect(route.legs[0].type).toBe("launch-ascent");
     expect(route.legs[1].type).toBe("parking-orbit-coast");
     expect(route.launchWindows).toHaveLength(3);
     expect(route.alternativeLaunchTrajectories).toHaveLength(2);
     expect(route.launchSummary?.success).toBe(true);
-    expect(Math.hypot(
-      firstPoint.positionMeters.x,
-      firstPoint.positionMeters.y,
-      firstPoint.positionMeters.z
-    )).toBeCloseTo(6_378_137, 0);
-    expect(route.metrics.propellantKilograms).toBeGreaterThan(500_000);
+    expect(route.launchSummary?.achievedPlaneAlignmentErrorDegrees).toBeLessThan(1);
+    expect(route.planningFailure).toBeNull();
+    expect(wgs84GeodeticHeightMeters(firstPoint.positionMeters)).toBeCloseTo(0, 3);
+    expect(route.metrics.ascentPropellantKilograms).toBeGreaterThan(500_000);
+    expect(route.metrics.propellantKilograms).toBeNull();
     expect(route.metrics.peakProperAccelerationG).toBeLessThanOrEqual(4.01);
     expect(phasingLeg.metrics.durationSeconds).toBeGreaterThan(0);
     expect(phasingLeg.metrics.durationSeconds).toBeLessThanOrEqual(72 * 60 * 60);
@@ -158,13 +316,106 @@ describe("Falcon 9 educational ascent", () => {
     expect(phasingLeg.trajectory.at(-1)?.timestampIso).toBe(
       transferLeg.trajectory[0].timestampIso
     );
+    expect(distance(ascentEnd.positionMeters, phasingStart.positionMeters)).toBeLessThan(0.001);
+    expect(distance(
+      ascentEnd.velocityMetersPerSecond,
+      phasingStart.velocityMetersPerSecond
+    )).toBeLessThan(0.001);
+    expect(distance(phasingEnd.positionMeters, transferStart.positionMeters)).toBeLessThan(0.001);
+    expect(distance(
+      phasingEnd.velocityMetersPerSecond,
+      transferStart.velocityMetersPerSecond
+    )).toBeCloseTo(
+      transferLeg.metrics.impulsiveManeuversMetersPerSecond ?? 0,
+      6
+    );
+    expect(distance(transferEnd.positionMeters, insertionState.positionMeters)).toBeLessThan(0.001);
+    expect(distance(
+      transferEnd.velocityMetersPerSecond,
+      insertionState.velocityMetersPerSecond
+    )).toBeCloseTo(
+      insertionLeg.metrics.impulsiveManeuversMetersPerSecond ?? 0,
+      6
+    );
+    expect(transferLeg.model.name).toBe("Three-dimensional Lambert intercept");
     expect(route.metrics.durationSeconds).toBeCloseTo(
       ascentLeg.metrics.durationSeconds +
         phasingLeg.metrics.durationSeconds +
         transferLeg.metrics.durationSeconds,
       6
     );
+    expect(phasingLeg.metrics.ascentDeliveredMetersPerSecond).toBe(0);
+    expect(phasingLeg.metrics.impulsiveManeuversMetersPerSecond).toBe(0);
+    expect(phasingLeg.metrics.totalModeledMetersPerSecond).toBe(0);
+    expect(route.metrics.ascentDeliveredMetersPerSecond).toBe(
+      ascentLeg.metrics.ascentDeliveredMetersPerSecond
+    );
+    expect(route.metrics.impulsiveManeuversMetersPerSecond).toBe(
+      route.legs
+        .filter((leg) => leg.type === "transfer" || leg.type === "orbit-insertion")
+        .reduce(
+          (total, leg) => total + (leg.metrics.impulsiveManeuversMetersPerSecond ?? 0),
+          0
+        )
+    );
+    expect(route.metrics.totalModeledMetersPerSecond).toBeCloseTo(
+      (route.metrics.ascentDeliveredMetersPerSecond ?? 0) +
+        (route.metrics.impulsiveManeuversMetersPerSecond ?? 0),
+      8
+    );
+    expect(route.metrics.deltaVMetersPerSecond).toBe(
+      route.metrics.totalModeledMetersPerSecond
+    );
+    for (const leg of route.legs) {
+      expect(leg.trajectory[0].elapsedSeconds).toBe(0);
+      expect(leg.trajectory.at(-1)?.elapsedSeconds).toBeCloseTo(
+        leg.metrics.durationSeconds,
+        6
+      );
+    }
   });
+
+  it("ranks three distinct launch profiles for fastest, balanced, and minimum-fuel modes", () => {
+    const buildMode = (
+      rendezvousProfileMode: "fastest" | "balanced" | "minimum-fuel"
+    ) => buildIssGroundLaunchRoute(omm, {
+      routeType: "earth-to-orbit",
+      launchSiteId: site.id,
+      targetId: "iss",
+      departureTimeIso: searchStart.toISOString(),
+      autoSelectLaunchWindow: true,
+      rendezvousProfileMode,
+      launchParameters: DEFAULT_FALCON_9_PARAMETERS
+    });
+    const fastest = buildMode("fastest");
+    const balanced = buildMode("balanced");
+    const minimumFuel = buildMode("minimum-fuel");
+
+    for (const route of [fastest, balanced, minimumFuel]) {
+      expect(route.launchWindows).toHaveLength(3);
+      expect(route.departureTimeIso).toBe(route.launchWindows[0].departureTimeIso);
+      expect(route.launchWindows.every((window) =>
+        window.profile?.mode === route.rendezvousProfileMode
+      )).toBe(true);
+      const scores = route.launchWindows.map(
+        (window) => window.profile?.rankingScore ?? Number.POSITIVE_INFINITY
+      );
+      expect(scores).toEqual([...scores].sort((left, right) => left - right));
+    }
+
+    expect(fastest.metrics.durationSeconds).toBeLessThan(
+      balanced.metrics.durationSeconds
+    );
+    expect(balanced.metrics.durationSeconds).toBeLessThan(
+      minimumFuel.metrics.durationSeconds
+    );
+    expect(fastest.metrics.impulsiveManeuversMetersPerSecond).toBeGreaterThan(
+      balanced.metrics.impulsiveManeuversMetersPerSecond ?? Number.POSITIVE_INFINITY
+    );
+    expect(balanced.metrics.impulsiveManeuversMetersPerSecond).toBeGreaterThan(
+      minimumFuel.metrics.impulsiveManeuversMetersPerSecond ?? Number.POSITIVE_INFINITY
+    );
+  }, 20_000);
 
   it("rejects an overweight vehicle at the pad and creates no orbital route", () => {
     const impossibleParameters = {
@@ -177,6 +428,7 @@ describe("Falcon 9 educational ascent", () => {
       targetId: "iss",
       departureTimeIso: searchStart.toISOString(),
       autoSelectLaunchWindow: true,
+      rendezvousProfileMode: "balanced",
       launchParameters: impossibleParameters
     });
     const launch = route.launchSummary;
@@ -194,8 +446,33 @@ describe("Falcon 9 educational ascent", () => {
     expect(route.legs[0].type).toBe("launch-ascent");
     expect(route.legs[0].trajectory).toHaveLength(1);
     expect(route.metrics.durationSeconds).toBe(0);
-    expect(route.metrics.deltaVMetersPerSecond).toBeNull();
+    expect(route.metrics.ascentDeliveredMetersPerSecond).toBe(0);
+    expect(route.metrics.impulsiveManeuversMetersPerSecond).toBe(0);
+    expect(route.metrics.totalModeledMetersPerSecond).toBe(0);
+    expect(route.metrics.deltaVMetersPerSecond).toBe(0);
     expect(route.targetTrajectory).toHaveLength(0);
     expect(route.alternativeLaunchTrajectories).toHaveLength(0);
+  });
+
+  it.each([
+    "2026-07-14T03:00:00.000Z",
+    "2026-07-14T18:00:00.000Z"
+  ])("does not call the off-window insertion at %s a parking-orbit success", (
+    departureTimeIso
+  ) => {
+    const route = buildIssGroundLaunchRoute(omm, {
+      routeType: "earth-to-orbit",
+      launchSiteId: site.id,
+      targetId: "iss",
+      departureTimeIso,
+      autoSelectLaunchWindow: false,
+      rendezvousProfileMode: "balanced",
+      launchParameters: DEFAULT_FALCON_9_PARAMETERS
+    });
+
+    expect(route.launchSummary?.success).toBe(false);
+    expect(route.planningFailure).toBeNull();
+    expect(route.launchSummary?.failureReason).toBe("parking-orbit-not-achieved");
+    expect(route.legs).toHaveLength(1);
   });
 });

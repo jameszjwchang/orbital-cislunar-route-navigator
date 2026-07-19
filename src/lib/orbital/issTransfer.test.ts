@@ -1,12 +1,27 @@
 import { describe, expect, it } from "vitest";
 import issOmmPayload from "../../../public/data/iss-omm.json";
-import { propagateIssState, type IssOmmRecord } from "./issEphemeris";
+import {
+  createIssSnapshot,
+  propagateIssState,
+  type IssOmmRecord
+} from "./issEphemeris";
 import { buildIssTransferRoute } from "./issTransfer";
 import { DEFAULT_FALCON_9_PARAMETERS } from "./launchVehicles";
+import type { ParkingRendezvousSolution } from "./rendezvous";
+import type { RouteRequest } from "./types";
 import { distance, magnitude } from "./vectors";
 
 const issOmm = issOmmPayload[0] as IssOmmRecord;
 const departureTimeIso = "2026-07-13T15:28:37.667Z";
+const transferRequest: RouteRequest = {
+  routeType: "earth-to-orbit",
+  launchSiteId: "kennedy-space-center",
+  targetId: "iss",
+  departureTimeIso,
+  autoSelectLaunchWindow: false,
+  rendezvousProfileMode: "balanced",
+  launchParameters: DEFAULT_FALCON_9_PARAMETERS
+};
 
 describe("ISS SGP4 ephemeris", () => {
   it("produces a plausible current low-Earth-orbit state", () => {
@@ -20,17 +35,27 @@ describe("ISS SGP4 ephemeris", () => {
     expect(speedMetersPerSecond).toBeGreaterThan(7_500);
     expect(speedMetersPerSecond).toBeLessThan(7_800);
   });
+
+  it("reports absolute ephemeris separation for states before or after the OMM epoch", () => {
+    const epoch = new Date(
+      issOmm.EPOCH.endsWith("Z") ? issOmm.EPOCH : `${issOmm.EPOCH}Z`
+    );
+    const before = createIssSnapshot(
+      issOmm,
+      new Date(epoch.getTime() - 3_600_000)
+    );
+    const after = createIssSnapshot(
+      issOmm,
+      new Date(epoch.getTime() + 3_600_000)
+    );
+
+    expect(before.dataAgeSeconds).toBeCloseTo(3_600, 8);
+    expect(after.dataAgeSeconds).toBeCloseTo(3_600, 8);
+  });
 });
 
 describe("ISS parking-orbit transfer", () => {
-  const route = buildIssTransferRoute(issOmm, {
-    routeType: "earth-to-orbit",
-    launchSiteId: "kennedy-space-center",
-    targetId: "iss",
-    departureTimeIso,
-    autoSelectLaunchWindow: false,
-    launchParameters: DEFAULT_FALCON_9_PARAMETERS
-  });
+  const route = buildIssTransferRoute(issOmm, transferRequest);
 
   it("returns the redesigned time-, frame-, velocity-, leg-, metric-, and assumption-aware schema", () => {
     expect(route.legs).toHaveLength(2);
@@ -50,6 +75,20 @@ describe("ISS parking-orbit transfer", () => {
     expect(route.metrics.deltaVMetersPerSecond).not.toBeNull();
     expect(route.metrics.deltaVMetersPerSecond ?? 0).toBeGreaterThan(100);
     expect(route.metrics.deltaVMetersPerSecond ?? 0).toBeLessThan(180);
+    expect(route.metrics.ascentDeliveredMetersPerSecond).toBe(0);
+    expect(route.metrics.impulsiveManeuversMetersPerSecond).toBe(
+      route.metrics.totalModeledMetersPerSecond
+    );
+    expect(route.metrics.deltaVMetersPerSecond).toBe(
+      route.metrics.totalModeledMetersPerSecond
+    );
+    expect(route.legs[0].metrics.impulsiveManeuversMetersPerSecond).toBeGreaterThan(0);
+    expect(route.legs[1].metrics.impulsiveManeuversMetersPerSecond).toBeGreaterThan(0);
+    expect(route.metrics.impulsiveManeuversMetersPerSecond).toBeCloseTo(
+      (route.legs[0].metrics.impulsiveManeuversMetersPerSecond ?? 0) +
+        (route.legs[1].metrics.impulsiveManeuversMetersPerSecond ?? 0),
+      8
+    );
     expect(route.metrics.propellantKilograms).toBeNull();
     expect(route.metrics.peakProperAccelerationG).toBeNull();
   });
@@ -71,4 +110,84 @@ describe("ISS parking-orbit transfer", () => {
       ].every(Number.isFinite)).toBe(true);
     }
   });
+
+  it("supports a finite coplanar lowering transfer from above the ISS", () => {
+    const loweringRoute = buildIssTransferRoute(issOmm, {
+      ...transferRequest,
+      launchParameters: {
+        ...DEFAULT_FALCON_9_PARAMETERS,
+        targetParkingAltitudeMeters: 1_000_000
+      }
+    });
+    const transferEnd = loweringRoute.legs[0].trajectory.at(-1)!;
+    const insertionState = loweringRoute.legs[1].trajectory[0];
+
+    expect(loweringRoute.legs[0].trajectory.every((state) => [
+      ...Object.values(state.positionMeters),
+      ...Object.values(state.velocityMetersPerSecond)
+    ].every(Number.isFinite))).toBe(true);
+    expect(distance(transferEnd.positionMeters, insertionState.positionMeters))
+      .toBeLessThan(0.01);
+    expect(loweringRoute.metrics.impulsiveManeuversMetersPerSecond).toBeGreaterThan(0);
+  });
+
+  it("rejects a rendezvous handoff in a non-TEME frame", () => {
+    const rendezvous = createSyntheticRendezvous(departureTimeIso);
+
+    expect(() => buildIssTransferRoute(
+      issOmm,
+      transferRequest,
+      undefined,
+      {
+        ...rendezvous,
+        departureState: {
+          ...rendezvous.departureState,
+          referenceFrame: "ITRF"
+        }
+      }
+    )).toThrow(/TEME/);
+  });
+
+  it("rejects a rendezvous handoff whose epoch differs from the request", () => {
+    const mismatchedDeparture = new Date(
+      new Date(departureTimeIso).getTime() + 1_000
+    ).toISOString();
+
+    expect(() => buildIssTransferRoute(
+      issOmm,
+      transferRequest,
+      undefined,
+      createSyntheticRendezvous(mismatchedDeparture)
+    )).toThrow(/request departure.*must match/i);
+  });
 });
+
+function createSyntheticRendezvous(
+  transferDepartureIso: string
+): ParkingRendezvousSolution {
+  const transferDeparture = new Date(transferDepartureIso);
+  const transferDurationSeconds = 1_800;
+  const departureState = propagateIssState(issOmm, transferDeparture);
+  const targetArrivalState = propagateIssState(
+    issOmm,
+    new Date(transferDeparture.getTime() + transferDurationSeconds * 1_000)
+  );
+
+  return {
+    waitSeconds: 0,
+    transferDurationSeconds,
+    transferDeparture,
+    departureState,
+    targetArrivalState,
+    lambert: {
+      departureVelocityMetersPerSecond: departureState.velocityMetersPerSecond,
+      arrivalVelocityMetersPerSecond: targetArrivalState.velocityMetersPerSecond,
+      transferAngleRadians: 1
+    },
+    departureDeltaVMetersPerSecond: 0,
+    arrivalDeltaVMetersPerSecond: 0,
+    totalDeltaVMetersPerSecond: 0,
+    transferPeriapsisAltitudeMeters: 200_000,
+    parkingSemiMajorAxisMeters: 6_578_137
+  };
+}

@@ -5,11 +5,15 @@ import {
   gstime
 } from "satellite.js";
 import { propagateIssState, type IssOmmRecord } from "./issEphemeris";
-import { EARTH_RADIUS_METERS } from "./constants";
+import {
+  EARTH_ROTATION_RATE_RAD_PER_S
+} from "./constants";
+import { wgs84SurfaceNormal } from "./earthGeometry";
 import type { LaunchSite, LaunchWindowSuggestion, Vector3Meters } from "./types";
-import { cross, dot, normalize, scale } from "./vectors";
+import { cross, dot, normalize, scale, subtract } from "./vectors";
 
 const SEARCH_DURATION_SECONDS = 38 * 60 * 60;
+export const ISS_LAUNCH_PROFILE_SEARCH_DURATION_SECONDS = 72 * 60 * 60;
 const SEARCH_STEP_SECONDS = 120;
 const BISECTION_ITERATIONS = 24;
 const RADIANS_TO_DEGREES = 180 / Math.PI;
@@ -18,15 +22,20 @@ export function findIssLaunchWindows(
   omm: IssOmmRecord,
   site: LaunchSite,
   searchStart: Date,
-  maximumResults = 3
+  maximumResults = 3,
+  searchDurationSeconds = SEARCH_DURATION_SECONDS
 ): LaunchWindowSuggestion[] {
+  if (!Number.isFinite(searchDurationSeconds) || searchDurationSeconds <= 0) {
+    throw new RangeError("Launch-window search duration must be positive and finite.");
+  }
+
   const results: LaunchWindowSuggestion[] = [];
   let previousDate = searchStart;
   let previousValue = getPlaneSide(omm, site, previousDate);
 
   for (
     let seconds = SEARCH_STEP_SECONDS;
-    seconds <= SEARCH_DURATION_SECONDS && results.length < maximumResults;
+    seconds <= searchDurationSeconds && results.length < maximumResults;
     seconds += SEARCH_STEP_SECONDS
   ) {
     const date = new Date(searchStart.getTime() + seconds * 1_000);
@@ -56,12 +65,14 @@ export function getLaunchSiteInertialState(
     height: 0
   });
   const eciKilometers = ecfToEci(ecfKilometers, gstime(date));
-  // The ascent propagator currently uses a spherical Earth. Preserve the
-  // geodetic direction while placing the pad on that model's surface.
-  const positionMeters = scale(normalize(eciKilometers), EARTH_RADIUS_METERS);
+  const positionMeters = {
+    x: eciKilometers.x * 1_000,
+    y: eciKilometers.y * 1_000,
+    z: eciKilometers.z * 1_000
+  };
   const velocityMetersPerSecond = {
-    x: -7.292_115_9e-5 * positionMeters.y,
-    y: 7.292_115_9e-5 * positionMeters.x,
+    x: -EARTH_ROTATION_RATE_RAD_PER_S * positionMeters.y,
+    y: EARTH_ROTATION_RATE_RAD_PER_S * positionMeters.x,
     z: 0
   };
 
@@ -110,14 +121,18 @@ function describeWindow(
   const iss = propagateIssState(omm, date);
   const normal = normalize(cross(iss.positionMeters, iss.velocityMetersPerSecond));
   const sitePosition = getLaunchSiteInertialState(site, date).positionMeters;
-  const up = normalize(sitePosition);
+  const radial = normalize(sitePosition);
+  const up = wgs84SurfaceNormal(sitePosition);
   const east = normalize(cross({ x: 0, y: 0, z: 1 }, up));
   const north = normalize(cross(up, east));
-  const prograde = normalize(cross(normal, up));
+  const orbitalTangent = normalize(cross(normal, radial));
+  const prograde = normalize(
+    subtract(orbitalTangent, scale(up, dot(orbitalTangent, up)))
+  );
   const azimuth = normalizeDegrees(
     Math.atan2(dot(prograde, east), dot(prograde, north)) * RADIANS_TO_DEGREES
   );
-  const error = Math.asin(Math.min(1, Math.abs(dot(normal, up)))) * RADIANS_TO_DEGREES;
+  const error = Math.asin(Math.min(1, Math.abs(dot(normal, radial)))) * RADIANS_TO_DEGREES;
 
   return {
     id: `iss-plane-crossing-${index + 1}-${date.toISOString()}`,
@@ -126,7 +141,8 @@ function describeWindow(
     planeAlignmentErrorDegrees: error,
     opportunity: dot(prograde, { x: 0, y: 0, z: 1 }) >= 0
       ? "ascending-plane"
-      : "descending-plane"
+      : "descending-plane",
+    profile: null
   };
 }
 

@@ -4,9 +4,9 @@ Interactive educational route planning and visualization for Earth-orbit and
 Earth-Moon concepts.
 
 This is a CesiumJS and Astro educational MVP. It is not mission-control software.
-The ISS route now begins at a selected launch site with a numerical staged ascent
-and continues with a preliminary analytical orbit-to-orbit transfer. The Moon
-route remains a conceptual visualization.
+The ISS route now begins at a selected launch site with a numerical staged ascent,
+propagates a parking-orbit phasing coast, and continues through a continuous
+Lambert intercept. The Moon route remains a conceptual visualization.
 
 ## Project goal
 
@@ -29,14 +29,21 @@ preliminary route. It will not be launch guidance or a docking-quality trajector
 - The ISS position, inertial velocity, and orbit use CelesTrak OMM data propagated
   to the route time with SGP4. The deployment refreshes the OMM snapshot every two
   hours, matching CelesTrak's published update cadence.
-- The ISS route starts at the selected launch pad. It searches for the next three
-  times the rotating site crosses the SGP4-propagated ISS orbital plane and shows
-  the selected and alternative ascent paths.
-- The launch leg is a fixed-step RK4, three-degree-of-freedom point-mass simulation.
-  It includes inverse-square gravity, Earth rotation, a co-rotating 1976 U.S.
-  Standard Atmosphere, drag, altitude-dependent thrust and specific impulse,
-  propellant depletion, staging, fairing separation, acceleration/Max-Q throttle
-  limits, an upper-stage coast, restart, and circularization.
+- The ISS route starts at the selected launch pad. It evaluates plane crossings
+  over the next 72 hours and presents the top three complete launch profiles for
+  the selected fastest, balanced, or minimum-fuel rendezvous objective. Every
+  launch site currently listed
+  is below the ISS's roughly 51.6° inclination in absolute latitude, so none is
+  excluded by direct-injection plane geometry; range corridors and
+  launch-site/vehicle infrastructure are not modeled.
+- The launch leg is a fixed-step RK4, three-degree-of-freedom point-mass
+  simulation with a 0.1-second default step. Launch pads and atmospheric height
+  use the WGS-84 ellipsoid; the forces include central gravity with Earth J2,
+  Earth rotation, a co-rotating 1976 U.S. Standard Atmosphere, drag,
+  altitude-dependent thrust and specific impulse,
+  propellant depletion, staging, fairing separation, an acceleration limit, a
+  best-effort Max-Q throttle target with explicit exceedance reporting, an
+  upper-stage coast, restart, and circularization.
 - A pad-level thrust-to-weight preflight check rejects configurations that cannot
   lift off. Any failed ascent now terminates the route: no ISS transfer or
   alternative orbital paths are generated for an infeasible vehicle.
@@ -46,23 +53,34 @@ preliminary route. It will not be launch guidance or a docking-quality trajector
   as certified SpaceX data.
 - The ascent reports propellant use, remaining propellant, burn/staging times,
   insertion altitude and speed, osculating perigee/apogee/inclination, peak proper
-  acceleration, peak dynamic pressure, peak Mach within the modeled atmosphere,
-  and approximate gravity/drag losses.
-- After insertion, an analytical circular parking-orbit coast solves for the
-  in-plane phase needed to begin the ideal ISS transfer. Its duration and path
-  length are included as a separate mission leg.
-- The parking-orbit-to-ISS leg remains an analytical Hohmann-style demonstration.
-  Parking-orbit phasing is included, but residual plane correction, operational
-  rendezvous targeting, and collision-avoidance constraints are not.
+  acceleration, commanded-plane alignment error, peak dynamic pressure, peak Mach
+  within the modeled atmosphere, and approximate gravity/drag losses.
+- After insertion, the achieved Cartesian state is propagated with central gravity
+  and Earth J2. A bounded joint search over parking-coast duration and transfer
+  time evaluates candidates whose two-body transfer periapsis stays at least 180
+  km above the equatorial reference radius. Fastest minimizes rendezvous time
+  within 300 m/s of the sampled fuel minimum; minimum fuel selects the smallest
+  two-burn delta-v; balanced values elapsed time at 12 m/s per hour and stays
+  within 150 m/s of the fuel minimum. These are trajectory-screening constraints,
+  not collision or rendezvous safety, and coast duration and distance remain a
+  separate mission leg.
+- The parking-orbit-to-ISS leg is a three-dimensional universal-variable Lambert
+  solution. It starts at the propagated coast endpoint and reaches the SGP4 ISS
+  position without the former position/plane discontinuity. Hohmann calculations
+  remain available in the kernel as transparent analytical benchmarks.
 - The displayed segment time is the sum of numerical ascent, parking-orbit
-  phasing, and the ideal half-Hohmann transfer. It is not launch-to-docking
-  mission elapsed time; proximity operations and docking duration are excluded.
+  phasing, and Lambert transfer. It is not launch-to-docking mission elapsed time;
+  proximity operations and docking duration are excluded.
+- Delta-v is separated into integrated ascent thrust delivery and post-insertion
+  impulsive requirements. Ascent propellant is reported separately; route-total
+  propellant remains unknown because a payload-spacecraft propulsion and mass
+  model has not been defined.
 - The Earth-to-Moon route remains a clearly labeled visual mock.
-- Automated numerical tests cover standard-atmosphere reference values, ISS plane
-  crossings, staged ascent, stable-orbit criteria, numerical state finiteness,
-  acceleration limits, inclination targeting, SGP4 state plausibility, transfer
-  metrics, and intercept-position matching.
-- The production build and automated tests pass as of July 14, 2026.
+- Automated numerical tests cover physics-kernel benchmarks, standard-atmosphere
+  values, ISS plane crossings, staged ascent, convergence, J2 propagation,
+  Lambert reference cases, state continuity, SGP4 state plausibility, transfer
+  metrics, periapsis screening, and intercept-position matching.
+- The production build and automated tests pass as of July 19, 2026.
 - Day-specific weather/winds, six-degree-of-freedom attitude, detailed aerodynamics,
   structural loads, engine transients, range safety, operational rendezvous
   targeting, proximity operations, and docking have not been implemented.
@@ -73,6 +91,20 @@ Vehicle data and model boundaries are based on the
 [SpaceX Falcon User's Guide](https://www.spacex.com/assets/media/falcon-users-guide-2025-05-09.pdf),
 [NASA SMA Falcon 9 public data sheet](https://sma.nasa.gov/LaunchVehicle/assets/spacex-falcon-9-v1.2-data-sheet.pdf),
 and [U.S. Standard Atmosphere, 1976](https://ntrs.nasa.gov/citations/19770009539).
+
+## Physics model architecture
+
+- `physicsKernel.ts` is the pure SI-unit foundation for central bodies, circular
+  orbits, vis-viva, Hohmann transfers, plane changes, the ideal rocket equation,
+  Kepler solving, and Cartesian-to-classical orbital elements.
+- `gravity.ts` and `lambert.ts` provide reusable central/J2 propagation and
+  universal-variable boundary-value calculations with reference-case tests.
+- Mission solvers compose those primitives: ascent integrates forces and mass,
+  rendezvous searches coast and flight time, and the route layer reports model
+  boundaries and metrics. SGP4 remains an external ephemeris adapter rather than
+  being reimplemented in the kernel.
+- Position, velocity, mass, time, force, and propulsion APIs use SI units. Model
+  metadata records reference frames and explicitly identifies omitted forces.
 
 ## Roadmap to the July MVP
 
@@ -85,20 +117,20 @@ focused version of the earlier "Days 1-2" work.
 | Verify the existing Cesium/Astro foundation and document its limitations | Completed July 13, 2026 |
 | Define the July MVP and separate it from the long-term project scope | Completed July 13, 2026 |
 | Redesign route data around a departure time, reference frame, position, velocity, mission legs, metrics, and model assumptions | Completed July 13, 2026 |
-| Build and test the first physics kernel: vector math, circular-orbit values, vis-viva, Hohmann transfer, plane-change delta-v, and the ideal rocket equation | July 18, 2026 |
+| Build and test the first physics kernel: vector math, circular-orbit values, vis-viva, Hohmann transfer, plane-change delta-v, and the ideal rocket equation | Completed July 19, 2026 |
 | Replace the mock low-Earth-orbit arc with a calculated and sampled Earth-orbit transfer | Completed July 13, 2026 |
 | Add current ISS orbital data in OMM form and propagate its displayed position with SGP4 | Completed July 13, 2026 |
 | Generate a simplified route from a selected launch site to a parking orbit and then toward the ISS target orbit, including feasibility warnings | Completed July 14, 2026 |
-| Display per-leg and total delta-v, travel time, distance, propellant use, and finite-burn maximum G | Completed July 14, 2026 |
-| Validate representative results against known analytical values and an independent astrodynamics tool; fix numerical and visualization issues | July 30, 2026 |
+| Display per-leg and total delta-v, travel time, distance, propellant use, and finite-burn maximum G | Updated July 19, 2026 |
+| Validate representative results against known analytical values and independent reference cases; fix numerical and visualization issues | In progress; kernel/Lambert benchmarks completed July 19, 2026 |
 | Polish the UI and documentation and tag the educational ISS-route MVP | July 31, 2026 |
 
 ## After the July MVP
 
 The following work belongs to later iterations: weather-aware and six-degree-of-
 freedom ascent, detailed aerodynamics and structural loads, operational guidance
-and range constraints, continuous launch-to-rendezvous optimization, close-proximity
-rendezvous and docking, higher-fidelity perturbation propagation, cislunar transfers,
+and range constraints, operational launch-to-rendezvous optimization, close-proximity
+rendezvous and docking, higher gravity harmonics and drag propagation, cislunar transfers,
 lunar orbit insertion, powered descent, and routing to lunar surface coordinates.
 
 ## Run locally

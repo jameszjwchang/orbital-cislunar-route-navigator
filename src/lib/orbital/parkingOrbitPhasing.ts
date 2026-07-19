@@ -1,329 +1,198 @@
-import { EARTH_GRAVITATIONAL_PARAMETER_M3_PER_S2 } from "./constants";
-import { solveIdealIssTransferTiming } from "./issTransfer";
 import type { IssOmmRecord } from "./issEphemeris";
+import {
+  propagateParkingState,
+  solveParkingOrbitRendezvous,
+  type ParkingRendezvousSolution
+} from "./rendezvous";
+import {
+  EARTH_CENTRAL_BODY,
+  circularOrbitPeriod
+} from "./physicsKernel";
 import type {
   MissionLeg,
+  RendezvousProfileMode,
   StateVector,
-  TrajectoryPoint,
-  Vector3Meters
+  TrajectoryPoint
 } from "./types";
-import {
-  add,
-  cross,
-  dot,
-  magnitude,
-  normalize,
-  scale,
-  subtract
-} from "./vectors";
+import { magnitude } from "./vectors";
 
-const SECONDS_PER_DAY = 86_400;
-const MAXIMUM_PHASING_SECONDS = 72 * 60 * 60;
-const SEARCH_SAMPLE_COUNT = 256;
-const REFINEMENT_ITERATIONS = 36;
 const MAXIMUM_TRAJECTORY_SAMPLES = 1_500;
-const TRAJECTORY_SAMPLE_INTERVAL_SECONDS = 120;
+// Six exact 30-second propagation steps. Keeping output samples on the same
+// global grid prevents RK4 remainder resets from introducing coast-state drift.
+const TRAJECTORY_SAMPLE_INTERVAL_SECONDS = 180;
 
 export interface ParkingOrbitPhasingResult {
   leg: MissionLeg;
   transferDeparture: Date;
   parkingRadiusMeters: number;
-  alignmentErrorRadians: number;
-}
-
-interface ParkingOrbitBasis {
-  radial: Vector3Meters;
-  tangential: Vector3Meters;
-  normal: Vector3Meters;
-  radiusMeters: number;
-  meanMotionRadiansPerSecond: number;
-  circularSpeedMetersPerSecond: number;
+  departureState: StateVector;
+  rendezvous: ParkingRendezvousSolution;
 }
 
 export function buildParkingOrbitPhasingLeg(
   omm: IssOmmRecord,
-  insertionState: StateVector
+  insertionState: StateVector,
+  mode: RendezvousProfileMode = "minimum-fuel"
 ): ParkingOrbitPhasingResult {
-  const insertion = new Date(insertionState.timestampIso);
-  const basis = createParkingOrbitBasis(insertionState);
-  const searchDurationSeconds = getSearchDurationSeconds(omm, basis);
-  const alignment = findBestAlignment(
-    omm,
-    insertion,
-    basis,
-    searchDurationSeconds
-  );
-  const trajectory = sampleParkingOrbit(
+  const rendezvous = solveParkingOrbitRendezvous(omm, insertionState, mode);
+  const sampled = sampleParkingOrbit(
     insertionState,
-    basis,
-    alignment.waitSeconds
+    rendezvous.departureState,
+    rendezvous.waitSeconds
   );
-  const transferDeparture = new Date(
-    insertion.getTime() + alignment.waitSeconds * 1_000
+  const parkingOrbitRevolutions = rendezvous.waitSeconds / circularOrbitPeriod(
+    EARTH_CENTRAL_BODY,
+    rendezvous.parkingSemiMajorAxisMeters
   );
-  const alignmentErrorDegrees = alignment.errorRadians * 180 / Math.PI;
 
   return {
-    transferDeparture,
-    parkingRadiusMeters: basis.radiusMeters,
-    alignmentErrorRadians: alignment.errorRadians,
+    transferDeparture: rendezvous.transferDeparture,
+    parkingRadiusMeters: rendezvous.parkingSemiMajorAxisMeters,
+    departureState: rendezvous.departureState,
+    rendezvous,
     leg: {
       id: "parking-orbit-phasing-coast",
       name: "Parking-orbit phasing coast",
       type: "parking-orbit-coast",
       model: {
-        name: "Circular two-body relative phasing",
-        fidelity: "analytical",
-        referenceFrame: "TEME",
-        propagator: "Circular Kepler propagation with SGP4 target timing",
-        forces: ["Central Earth gravity"],
+        name: "J2-perturbed parking-orbit rendezvous search",
+        fidelity: "numerical",
+        referenceFrame: insertionState.referenceFrame,
+        propagator: "Fixed-step RK4 coast with joint Lambert opportunity search",
+        forces: ["Central Earth gravity", "Earth J2 oblateness"],
         dataSource: "CelesTrak GP OMM and satellite.js SGP4 target state",
         dataEpochIso: normalizeOmmEpoch(omm.EPOCH)
       },
-      trajectory,
+      trajectory: sampled.trajectory,
       metrics: {
-        durationSeconds: alignment.waitSeconds,
-        distanceMeters:
-          basis.circularSpeedMetersPerSecond * alignment.waitSeconds,
+        durationSeconds: rendezvous.waitSeconds,
+        distanceMeters: sampled.distanceMeters,
+        ascentDeliveredMetersPerSecond: 0,
+        impulsiveManeuversMetersPerSecond: 0,
+        totalModeledMetersPerSecond: 0,
         deltaVMetersPerSecond: 0,
+        ascentPropellantKilograms: 0,
         propellantKilograms: 0,
         peakProperAccelerationG: null
       },
       assumptions: [
         {
-          id: "analytical-parking-phasing",
+          id: "numerical-parking-phasing",
           title: "Parking-orbit phasing time is included",
           detail:
-            "The coast duration is solved from the achieved insertion phase, circular parking-orbit motion, and the moving SGP4 ISS target before the ideal transfer begins.",
+            `The achieved insertion state is propagated while a bounded 0–72 hour coast and 30–90 minute Lambert time-of-flight search applies the ${formatProfileMode(mode)} objective to candidates whose two-body periapsis is at least 180 km above Earth's equatorial reference radius. This route coasts for about ${parkingOrbitRevolutions.toFixed(1)} parking-orbit revolutions before its transfer burn.`,
           consequence:
-            "The reported modeled segment time now includes this passive coast. It is not a launch-to-docking mission duration."
+            `${describeProfileTradeoff(mode)} The result is local to this sampled search and is neither a collision-safe rendezvous nor a docking timeline.`
         },
         {
-          id: "circular-parking-orbit",
-          title: "Circular two-body parking orbit",
+          id: "j2-parking-orbit",
+          title: "Earth oblateness is included during phasing",
           detail:
-            "The achieved insertion position defines a circular parking orbit in the achieved orbital plane, with central Earth gravity only.",
+            "The parking orbit is propagated from the actual insertion position and velocity with central gravity and the Earth J2 harmonic.",
           consequence:
-            "Small insertion eccentricity, J2, drag, correction burns, and operational trajectory constraints are omitted."
+            "Differential nodal precession is represented, while thermospheric drag, higher gravity harmonics, navigation errors, and correction burns remain omitted."
         },
         {
-          id: "in-plane-phasing-only",
-          title: "In-plane phasing estimate",
+          id: "lambert-opportunity-search",
+          title: "Continuous three-dimensional transfer handoff",
           detail:
-            `The selected passive-coast opportunity aligns the in-plane departure phase to within ${alignmentErrorDegrees.toFixed(4)} degrees in the analytical model.`,
+            `The selected opportunity coasts for ${(rendezvous.waitSeconds / 3_600).toFixed(2)} hours, then uses a ${(rendezvous.transferDurationSeconds / 60).toFixed(1)} minute Lambert transfer with a ${rendezvous.totalDeltaVMetersPerSecond.toFixed(1)} m/s two-burn requirement and ${(rendezvous.transferPeriapsisAltitudeMeters / 1_000).toFixed(1)} km two-body periapsis altitude.`,
           consequence:
-            "Residual plane error, collision avoidance, navigation uncertainty, and proximity-operations targeting remain outside this model."
+            "The coast and transfer now share the same departure state; finite burns, collision avoidance, proximity operations, and docking are still outside the model."
         }
       ]
     }
   };
 }
 
-function createParkingOrbitBasis(state: StateVector): ParkingOrbitBasis {
-  const radiusMeters = magnitude(state.positionMeters);
-  const radial = normalize(state.positionMeters);
-  let normal = normalize(
-    cross(state.positionMeters, state.velocityMetersPerSecond)
-  );
-  let tangential = normalize(cross(normal, radial));
-
-  if (dot(tangential, state.velocityMetersPerSecond) < 0) {
-    normal = scale(normal, -1);
-    tangential = scale(tangential, -1);
-  }
-
-  const meanMotionRadiansPerSecond = Math.sqrt(
-    EARTH_GRAVITATIONAL_PARAMETER_M3_PER_S2 / radiusMeters ** 3
-  );
-
-  return {
-    radial,
-    tangential,
-    normal,
-    radiusMeters,
-    meanMotionRadiansPerSecond,
-    circularSpeedMetersPerSecond: Math.sqrt(
-      EARTH_GRAVITATIONAL_PARAMETER_M3_PER_S2 / radiusMeters
-    )
-  };
+function formatProfileMode(mode: RendezvousProfileMode): string {
+  if (mode === "fastest") return "fastest-rendezvous";
+  if (mode === "balanced") return "balanced operational";
+  return "minimum-fuel";
 }
 
-function getSearchDurationSeconds(
-  omm: IssOmmRecord,
-  basis: ParkingOrbitBasis
-): number {
-  const targetMeanMotionRadiansPerSecond =
-    Number(omm.MEAN_MOTION) * 2 * Math.PI / SECONDS_PER_DAY;
-  const relativeMeanMotion = Math.abs(
-    basis.meanMotionRadiansPerSecond - targetMeanMotionRadiansPerSecond
-  );
-  const parkingPeriodSeconds =
-    2 * Math.PI / basis.meanMotionRadiansPerSecond;
-  const relativePeriodSeconds = relativeMeanMotion > 1e-10
-    ? 2 * Math.PI / relativeMeanMotion
-    : MAXIMUM_PHASING_SECONDS;
-
-  return Math.min(
-    MAXIMUM_PHASING_SECONDS,
-    Math.max(parkingPeriodSeconds, relativePeriodSeconds * 1.05)
-  );
-}
-
-function findBestAlignment(
-  omm: IssOmmRecord,
-  insertion: Date,
-  basis: ParkingOrbitBasis,
-  searchDurationSeconds: number
-): { waitSeconds: number; errorRadians: number } {
-  const searchStepSeconds = searchDurationSeconds / SEARCH_SAMPLE_COUNT;
-  let bestWaitSeconds = 0;
-  let bestErrorRadians = getAlignmentError(omm, insertion, basis, 0);
-
-  for (let index = 1; index <= SEARCH_SAMPLE_COUNT; index += 1) {
-    const waitSeconds = searchStepSeconds * index;
-    const errorRadians = getAlignmentError(
-      omm,
-      insertion,
-      basis,
-      waitSeconds
-    );
-
-    if (errorRadians < bestErrorRadians) {
-      bestWaitSeconds = waitSeconds;
-      bestErrorRadians = errorRadians;
-    }
+function describeProfileTradeoff(mode: RendezvousProfileMode): string {
+  if (mode === "fastest") {
+    return "Elapsed rendezvous time is minimized while limiting the result to 300 m/s above the sampled minimum-fuel requirement.";
   }
-
-  let left = Math.max(0, bestWaitSeconds - searchStepSeconds);
-  let right = Math.min(
-    searchDurationSeconds,
-    bestWaitSeconds + searchStepSeconds
-  );
-
-  for (let iteration = 0; iteration < REFINEMENT_ITERATIONS; iteration += 1) {
-    const first = left + (right - left) / 3;
-    const second = right - (right - left) / 3;
-    const firstError = getAlignmentError(omm, insertion, basis, first);
-    const secondError = getAlignmentError(omm, insertion, basis, second);
-
-    if (firstError <= secondError) {
-      right = second;
-    } else {
-      left = first;
-    }
+  if (mode === "balanced") {
+    return "Delta-v and elapsed time share the score, with time valued at 12 m/s per hour and candidates limited to 150 m/s above the sampled minimum-fuel requirement.";
   }
-
-  const waitSeconds = (left + right) / 2;
-
-  return {
-    waitSeconds,
-    errorRadians: getAlignmentError(omm, insertion, basis, waitSeconds)
-  };
-}
-
-function getAlignmentError(
-  omm: IssOmmRecord,
-  insertion: Date,
-  basis: ParkingOrbitBasis,
-  waitSeconds: number
-): number {
-  const transferDeparture = new Date(
-    insertion.getTime() + waitSeconds * 1_000
-  );
-  const { targetArrivalState } = solveIdealIssTransferTiming(
-    omm,
-    transferDeparture,
-    basis.radiusMeters
-  );
-  const desiredDepartureRadial = scale(
-    normalize(targetArrivalState.positionMeters),
-    -1
-  );
-  const projectedDepartureRadial = subtract(
-    desiredDepartureRadial,
-    scale(basis.normal, dot(desiredDepartureRadial, basis.normal))
-  );
-
-  if (magnitude(projectedDepartureRadial) < 1e-9) {
-    return Math.PI;
-  }
-
-  const chaserRadial = getCircularRadial(basis, waitSeconds);
-  const targetRadial = normalize(projectedDepartureRadial);
-
-  return Math.acos(clamp(dot(chaserRadial, targetRadial), -1, 1));
+  return "Elapsed crew time has no cost in this fuel-only objective, so it can deliberately prefer many phasing orbits.";
 }
 
 function sampleParkingOrbit(
   insertionState: StateVector,
-  basis: ParkingOrbitBasis,
+  departureState: StateVector,
   durationSeconds: number
-): TrajectoryPoint[] {
+): { trajectory: TrajectoryPoint[]; distanceMeters: number } {
   const insertionTime = new Date(insertionState.timestampIso);
-  const sampleCount = Math.min(
-    MAXIMUM_TRAJECTORY_SAMPLES,
-    Math.max(
-      2,
-      Math.ceil(durationSeconds / TRAJECTORY_SAMPLE_INTERVAL_SECONDS) + 1
-    )
+  const wholeIntervals = Math.floor(
+    durationSeconds / TRAJECTORY_SAMPLE_INTERVAL_SECONDS
   );
+  const elapsedSamples = Array.from(
+    { length: wholeIntervals + 1 },
+    (_, index) => index * TRAJECTORY_SAMPLE_INTERVAL_SECONDS
+  );
+  if (durationSeconds - elapsedSamples[elapsedSamples.length - 1] > 1e-9) {
+    elapsedSamples.push(durationSeconds);
+  }
+  if (elapsedSamples.length === 1) {
+    elapsedSamples.push(durationSeconds);
+  }
+  if (elapsedSamples.length > MAXIMUM_TRAJECTORY_SAMPLES) {
+    throw new Error("Parking-orbit trajectory exceeded its sample budget.");
+  }
+  const trajectory: TrajectoryPoint[] = [];
+  let previousState = insertionState;
+  let previousElapsedSeconds = 0;
+  let distanceMeters = 0;
 
-  return Array.from({ length: sampleCount }, (_, index) => {
-    const elapsedSeconds = durationSeconds * index / (sampleCount - 1);
-    const radial = getCircularRadial(basis, elapsedSeconds);
-    const tangential = getCircularTangential(basis, elapsedSeconds);
+  for (let index = 0; index < elapsedSamples.length; index += 1) {
+    const elapsedSeconds = elapsedSamples[index];
+    let state: StateVector;
 
-    return {
-      label:
-        index === 0
-          ? "Parking-orbit insertion"
-          : index === sampleCount - 1
-            ? "Ideal transfer departure opportunity"
-            : "Parking-orbit phasing coast",
-      elapsedSeconds,
+    if (index === 0) {
+      state = insertionState;
+    } else if (index === elapsedSamples.length - 1) {
+      state = departureState;
+    } else {
+      state = propagateParkingState(
+        previousState,
+        new Date(previousState.timestampIso),
+        elapsedSeconds - previousElapsedSeconds
+      );
+    }
+
+    if (index > 0) {
+      const intervalSeconds = elapsedSeconds - previousElapsedSeconds;
+      distanceMeters +=
+        0.5 *
+        (magnitude(previousState.velocityMetersPerSecond) +
+          magnitude(state.velocityMetersPerSecond)) *
+        intervalSeconds;
+    }
+
+    trajectory.push({
+      ...state,
       timestampIso: new Date(
         insertionTime.getTime() + elapsedSeconds * 1_000
       ).toISOString(),
-      referenceFrame: insertionState.referenceFrame,
-      positionMeters: scale(radial, basis.radiusMeters),
-      velocityMetersPerSecond: scale(
-        tangential,
-        basis.circularSpeedMetersPerSecond
-      ),
-      massKilograms: insertionState.massKilograms,
-      properAccelerationMetersPerSecondSquared: null
-    };
-  });
-}
+      label:
+        index === 0
+          ? "Parking-orbit insertion"
+          : index === elapsedSamples.length - 1
+            ? "Lambert transfer departure opportunity"
+            : "J2-perturbed parking-orbit coast",
+      elapsedSeconds
+    });
+    previousState = state;
+    previousElapsedSeconds = elapsedSeconds;
+  }
 
-function getCircularRadial(
-  basis: ParkingOrbitBasis,
-  elapsedSeconds: number
-): Vector3Meters {
-  const angle = basis.meanMotionRadiansPerSecond * elapsedSeconds;
-
-  return add(
-    scale(basis.radial, Math.cos(angle)),
-    scale(basis.tangential, Math.sin(angle))
-  );
-}
-
-function getCircularTangential(
-  basis: ParkingOrbitBasis,
-  elapsedSeconds: number
-): Vector3Meters {
-  const angle = basis.meanMotionRadiansPerSecond * elapsedSeconds;
-
-  return add(
-    scale(basis.radial, -Math.sin(angle)),
-    scale(basis.tangential, Math.cos(angle))
-  );
+  return { trajectory, distanceMeters };
 }
 
 function normalizeOmmEpoch(value: string): string {
   return new Date(value.endsWith("Z") ? value : `${value}Z`).toISOString();
-}
-
-function clamp(value: number, minimum: number, maximum: number): number {
-  return Math.min(maximum, Math.max(minimum, value));
 }

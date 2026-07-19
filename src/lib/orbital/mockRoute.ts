@@ -1,7 +1,5 @@
-import {
-  AVERAGE_EARTH_MOON_DISTANCE_METERS,
-  EARTH_RADIUS_METERS
-} from "./constants";
+import { AVERAGE_EARTH_MOON_DISTANCE_METERS } from "./constants";
+import { wgs84GeodeticToCartesian } from "./earthGeometry";
 import { getSpaceportById } from "./spaceports";
 import type {
   LaunchSite,
@@ -84,7 +82,11 @@ function buildEarthToMoonRoute(
   request: RouteRequest
 ): RouteResult {
   const departure = new Date(request.departureTimeIso);
-  const start = geodeticToCartesian(launchSite.latitudeDeg, launchSite.longitudeDeg, 0);
+  const start = wgs84GeodeticToCartesian(
+    degToRad(launchSite.latitudeDeg),
+    degToRad(launchSite.longitudeDeg),
+    0
+  );
   const moon = { x: AVERAGE_EARTH_MOON_DISTANCE_METERS, y: 0, z: 0 };
   const control = {
     x: AVERAGE_EARTH_MOON_DISTANCE_METERS * 0.42,
@@ -124,7 +126,11 @@ function buildEarthToMoonRoute(
   const metrics = {
     durationSeconds: MOON_TRANSFER_SECONDS,
     distanceMeters,
+    ascentDeliveredMetersPerSecond: null,
+    impulsiveManeuversMetersPerSecond: null,
+    totalModeledMetersPerSecond: null,
     deltaVMetersPerSecond: null,
+    ascentPropellantKilograms: null,
     propellantKilograms: null,
     peakProperAccelerationG: null
   };
@@ -158,24 +164,9 @@ function buildEarthToMoonRoute(
     targetTrajectory: [],
     launchWindows: [],
     launchSummary: null,
+    planningFailure: null,
     alternativeLaunchTrajectories: [],
     generatedAtIso: new Date().toISOString()
-  };
-}
-
-function geodeticToCartesian(
-  latitudeDeg: number,
-  longitudeDeg: number,
-  altitudeMeters: number
-): Vector3Meters {
-  const latitude = degToRad(latitudeDeg);
-  const longitude = degToRad(longitudeDeg);
-  const radius = EARTH_RADIUS_METERS + altitudeMeters;
-
-  return {
-    x: radius * Math.cos(latitude) * Math.cos(longitude),
-    y: radius * Math.cos(latitude) * Math.sin(longitude),
-    z: radius * Math.sin(latitude)
   };
 }
 

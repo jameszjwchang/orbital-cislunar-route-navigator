@@ -1,9 +1,10 @@
 import {
+  eciToGeodetic,
+  gstime,
   json2satrec,
   propagate,
   type OMMJsonObject
 } from "satellite.js";
-import { EARTH_RADIUS_METERS } from "./constants";
 import type { StateVector, TargetSnapshot, TrajectoryPoint } from "./types";
 import { magnitude } from "./vectors";
 
@@ -88,17 +89,27 @@ export function propagateIssState(omm: IssOmmRecord, date: Date): StateVector {
 export function createIssSnapshot(omm: IssOmmRecord, date: Date): TargetSnapshot {
   const state = propagateIssState(omm, date);
   const epoch = parseOmmEpoch(omm.EPOCH);
+  const geocentricRadiusMeters = magnitude(state.positionMeters);
+  const geodetic = eciToGeodetic(
+    {
+      x: state.positionMeters.x / KILOMETERS_TO_METERS,
+      y: state.positionMeters.y / KILOMETERS_TO_METERS,
+      z: state.positionMeters.z / KILOMETERS_TO_METERS
+    },
+    gstime(date)
+  );
 
   return {
     id: "iss",
     name: omm.OBJECT_NAME,
     noradCatalogId: ISS_NORAD_CATALOG_ID,
     state,
-    altitudeMeters: magnitude(state.positionMeters) - EARTH_RADIUS_METERS,
+    altitudeMeters: geodetic.height * KILOMETERS_TO_METERS,
+    geocentricRadiusMeters,
     speedMetersPerSecond: magnitude(state.velocityMetersPerSecond),
     dataSource: "CelesTrak GP OMM propagated with SGP4",
     dataEpochIso: epoch.toISOString(),
-    dataAgeSeconds: Math.max((date.getTime() - epoch.getTime()) / 1_000, 0)
+    dataAgeSeconds: Math.abs(date.getTime() - epoch.getTime()) / 1_000
   };
 }
 

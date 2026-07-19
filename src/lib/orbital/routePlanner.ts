@@ -9,7 +9,13 @@ import {
   isTargetAvailableForRouteType,
   isTargetId
 } from "./mockRoute";
-import type { RouteRequest, RouteResult, RouteType, TargetId } from "./types";
+import type {
+  RendezvousProfileMode,
+  RouteRequest,
+  RouteResult,
+  RouteType,
+  TargetId
+} from "./types";
 
 export {
   getDefaultTargetForRouteType,
@@ -25,6 +31,7 @@ export const DEFAULT_ROUTE_REQUEST: RouteRequest = {
   targetId: "iss",
   departureTimeIso: new Date().toISOString(),
   autoSelectLaunchWindow: true,
+  rendezvousProfileMode: "balanced",
   launchParameters: DEFAULT_FALCON_9_PARAMETERS
 };
 
@@ -41,6 +48,9 @@ export async function getRoute(request: Partial<RouteRequest> = {}): Promise<Rou
     departureTimeIso: request.departureTimeIso ?? new Date().toISOString(),
     autoSelectLaunchWindow:
       request.autoSelectLaunchWindow ?? DEFAULT_ROUTE_REQUEST.autoSelectLaunchWindow,
+    rendezvousProfileMode: isRendezvousProfileMode(request.rendezvousProfileMode)
+      ? request.rendezvousProfileMode
+      : DEFAULT_ROUTE_REQUEST.rendezvousProfileMode,
     launchParameters: normalizeLaunchParameters(request.launchParameters)
   };
 
@@ -50,6 +60,12 @@ export async function getRoute(request: Partial<RouteRequest> = {}): Promise<Rou
   }
 
   return getMockRoute(completeRequest);
+}
+
+export function isRendezvousProfileMode(
+  value: unknown
+): value is RendezvousProfileMode {
+  return value === "fastest" || value === "minimum-fuel" || value === "balanced";
 }
 
 export function getRouteTypeFallback(value: string | null): RouteType {

@@ -88,7 +88,7 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
 
     <label class="checkbox-field" for="auto-launch-window">
       <input id="auto-launch-window" type="checkbox" checked />
-      <span>Use next ISS plane-crossing opportunity</span>
+      <span>Use ranked ISS launch profiles</span>
     </label>
 
     <div class="parameter-grid">
@@ -98,7 +98,7 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
       </label>
       <label class="field-group" for="parking-altitude">
         <span>Parking altitude (km)</span>
-        <input id="parking-altitude" type="number" min="140" max="1000" step="any" value={f9.targetParkingAltitudeMeters / 1000} />
+        <input id="parking-altitude" type="number" min="185" max="1000" step="any" value={f9.targetParkingAltitudeMeters / 1000} />
       </label>
     </div>
 
@@ -146,7 +146,7 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
         </label>
         <label class="field-group" for="integration-step">
           <span>Integrator step (s)</span>
-          <input id="integration-step" type="number" min="0.1" max="2" step="any" value={f9.integrationTimeStepSeconds} />
+          <input id="integration-step" type="number" min="0.025" max="0.1" step="any" value={f9.integrationTimeStepSeconds} />
         </label>
         <label class="field-group" for="stage1-thrust">
           <span>Stage 1 sea-level thrust (kN, published)</span>
@@ -173,6 +173,24 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
     </button>
   </form>
 
+  <fieldset class="profile-mode-selector" id="rendezvous-profile-mode">
+    <legend>Rendezvous objective</legend>
+    <div class="profile-mode-options">
+      <label>
+        <input type="radio" name="rendezvousProfileMode" value="fastest" />
+        <span>Fastest rendezvous</span>
+      </label>
+      <label>
+        <input type="radio" name="rendezvousProfileMode" value="balanced" checked />
+        <span>Balanced operational</span>
+      </label>
+      <label>
+        <input type="radio" name="rendezvousProfileMode" value="minimum-fuel" />
+        <span>Minimum fuel</span>
+      </label>
+    </div>
+  </fieldset>
+
   <section
     id="launch-windows"
     class="launch-windows"
@@ -181,8 +199,8 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
     hidden
   >
     <div class="section-heading">
-      <span id="launch-window-title">ISS plane crossings</span>
-      <small>Vehicle-screened</small>
+      <span id="launch-window-title">Balanced operational profiles</span>
+      <small>Top 3 within 72 h</small>
     </div>
     <div id="launch-window-list" class="launch-window-list"></div>
   </section>
@@ -208,7 +226,7 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
   <section
     id="route-output"
     class="route-output"
-    aria-label="Calculated route output"
+    aria-label="Route output"
     aria-live="polite"
     hidden
   >
@@ -217,50 +235,50 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
       <strong id="route-status">Loading current ISS orbital data...</strong>
     </div>
     <div class="result-metric">
-      <span>Departure time</span>
+      <span id="departure-time-label">Route epoch</span>
       <strong id="departure-time">--</strong>
     </div>
     <div class="result-metric">
-      <span>Modeled ascent-to-intercept time (not docking)</span>
+      <span id="travel-time-label">Modeled route duration</span>
       <strong id="estimated-travel-time">--</strong>
     </div>
-    <div class="result-metric">
+    <div class="result-metric" data-route-metric="launch">
       <span>Initial liftoff thrust / weight</span>
       <strong id="liftoff-margin">--</strong>
     </div>
-    <div class="result-metric">
+    <div class="result-metric" data-route-metric="launch">
       <span>Ground-to-orbit result</span>
       <strong id="launch-result">--</strong>
     </div>
-    <div class="result-metric">
+    <div class="result-metric" data-route-metric="launch">
       <span>Insertion orbit</span>
       <strong id="insertion-orbit">--</strong>
     </div>
-    <div class="result-metric">
-      <span>Propellant capacity / used / remaining</span>
+    <div class="result-metric" data-route-metric="launch">
+      <span>Ascent propellant capacity / used / remaining</span>
       <strong id="propellant-use">--</strong>
     </div>
-    <div class="result-metric">
+    <div class="result-metric" data-route-metric="launch">
       <span>Peak acceleration / peak Q / atmospheric Mach</span>
       <strong id="ascent-environment">--</strong>
     </div>
     <div class="result-metric">
-      <span>Parking-orbit transfer delta-v</span>
+      <span id="delta-v-label">Modeled delta-v</span>
       <strong id="delta-v">--</strong>
     </div>
     <div class="result-metric">
-      <span>Calculated path length</span>
+      <span id="route-distance-label">Modeled path length</span>
       <strong id="route-distance">--</strong>
     </div>
-    <div class="result-metric">
-      <span>ISS altitude at ideal-transfer start</span>
+    <div class="result-metric" data-route-metric="iss">
+      <span id="target-altitude-label">ISS geodetic altitude at route epoch</span>
       <strong id="target-altitude">--</strong>
     </div>
-    <div class="result-metric">
-      <span>ISS speed at ideal-transfer start</span>
+    <div class="result-metric" data-route-metric="iss">
+      <span id="target-speed-label">ISS speed at route epoch</span>
       <strong id="target-speed">--</strong>
     </div>
-    <div class="result-metric">
+    <div class="result-metric" data-route-metric="iss">
       <span>ISS orbital-data epoch</span>
       <strong id="target-data-age">--</strong>
     </div>
