@@ -1,16 +1,5 @@
-const UTC_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  timeZone: "UTC",
-  month: "short",
-  day: "numeric",
-  year: "numeric"
-});
-
-const UTC_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  timeZone: "UTC",
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true
-});
+const UTC_DATE_TIME_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) UTC$/;
 
 export function formatDateTimeUtc(value: string | Date): string {
   const date = typeof value === "string" ? new Date(value) : value;
@@ -19,15 +8,19 @@ export function formatDateTimeUtc(value: string | Date): string {
     return "Unavailable";
   }
 
-  return `${UTC_DATE_FORMATTER.format(date)} at ${UTC_TIME_FORMATTER.format(date)}`;
+  return `${date.toISOString().slice(0, 19).replace("T", " ")} UTC`;
 }
 
 export function parseUtcDateTimeInput(value: string): string | null {
-  const date = new Date(`${value}Z`);
+  const match = UTC_DATE_TIME_PATTERN.exec(value);
+  if (!match) {
+    return null;
+  }
 
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
+  const [, year, month, day, hour, minute, second] = match;
+  const date = new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`);
 
-export function toUtcDateTimeInputValue(date: Date): string {
-  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 19);
+  return Number.isNaN(date.getTime()) || formatDateTimeUtc(date) !== value
+    ? null
+    : date.toISOString();
 }

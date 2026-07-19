@@ -163,6 +163,12 @@ function buildEarthToMoonRoute(
     targetSnapshot: null,
     targetTrajectory: [],
     launchWindows: [],
+    launchProfileRankings: {
+      fastest: [],
+      balanced: [],
+      "minimum-fuel": []
+    },
+    launchProfileSearchSummary: null,
     launchSummary: null,
     planningFailure: null,
     alternativeLaunchTrajectories: [],

@@ -151,6 +151,12 @@ export function buildIssTransferRoute(
     targetSnapshot: issSnapshot,
     targetTrajectory: sampleIssOrbit(omm, departure, estimatedPeriodSeconds),
     launchWindows: [],
+    launchProfileRankings: {
+      fastest: [],
+      balanced: [],
+      "minimum-fuel": []
+    },
+    launchProfileSearchSummary: null,
     launchSummary: null,
     planningFailure: null,
     alternativeLaunchTrajectories: [],

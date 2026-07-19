@@ -80,10 +80,16 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
       <input
         id="launch-time"
         name="launchTime"
-        type="datetime-local"
-        step="1"
-        aria-describedby="time-zone-note"
+        type="text"
+        placeholder="YYYY-MM-DD HH:mm:ss UTC"
+        pattern="[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} UTC"
+        title="Use YYYY-MM-DD HH:mm:ss UTC"
+        aria-describedby="time-zone-note launch-time-format"
+        autocomplete="off"
+        spellcheck="false"
+        required
       />
+      <small class="field-hint" id="launch-time-format">Format: YYYY-MM-DD HH:mm:ss UTC</small>
     </label>
 
     <label class="checkbox-field" for="auto-launch-window">

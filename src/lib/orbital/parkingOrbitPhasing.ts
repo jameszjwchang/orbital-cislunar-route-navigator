@@ -32,9 +32,11 @@ export interface ParkingOrbitPhasingResult {
 export function buildParkingOrbitPhasingLeg(
   omm: IssOmmRecord,
   insertionState: StateVector,
-  mode: RendezvousProfileMode = "minimum-fuel"
+  mode: RendezvousProfileMode = "minimum-fuel",
+  rendezvousOverride?: ParkingRendezvousSolution
 ): ParkingOrbitPhasingResult {
-  const rendezvous = solveParkingOrbitRendezvous(omm, insertionState, mode);
+  const rendezvous = rendezvousOverride ??
+    solveParkingOrbitRendezvous(omm, insertionState, mode);
   const sampled = sampleParkingOrbit(
     insertionState,
     rendezvous.departureState,

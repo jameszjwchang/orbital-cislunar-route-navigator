@@ -33,6 +33,12 @@ const FASTEST_DELTA_V_MARGIN_METERS_PER_SECOND = 300;
 const BALANCED_DELTA_V_MARGIN_METERS_PER_SECOND = 150;
 const BALANCED_TIME_EQUIVALENT_METERS_PER_SECOND_PER_HOUR = 12;
 
+export const RENDEZVOUS_PROFILE_MODES = [
+  "fastest",
+  "balanced",
+  "minimum-fuel"
+] as const satisfies readonly RendezvousProfileMode[];
+
 export interface ParkingRendezvousSolution {
   waitSeconds: number;
   transferDurationSeconds: number;
@@ -49,6 +55,16 @@ export interface ParkingRendezvousSolution {
 
 interface RendezvousCandidate extends ParkingRendezvousSolution {
   score: number;
+}
+
+export interface ParkingRendezvousProfileSearch {
+  /** All admissible samples shared by the three objective rankings. */
+  candidates: ParkingRendezvousSolution[];
+  solutions: Record<RendezvousProfileMode, ParkingRendezvousSolution>;
+  /** Number of admissible trajectories retained in the shared candidate catalog. */
+  candidateCount: number;
+  /** Number of unique coast/transfer grid points evaluated, including rejections. */
+  evaluatedPointCount: number;
 }
 
 export class RendezvousCandidateNotFoundError extends Error {
@@ -70,6 +86,19 @@ export function solveParkingOrbitRendezvous(
   insertionState: StateVector,
   mode: RendezvousProfileMode = "minimum-fuel"
 ): ParkingRendezvousSolution {
+  return solveParkingOrbitRendezvousProfiles(omm, insertionState).solutions[mode];
+}
+
+/**
+ * Builds one shared catalog of sampled coast-and-transfer candidates, then
+ * scores that same population for every supported rendezvous objective.
+ * Mode-specific local refinements add their samples back to the shared catalog
+ * before the final winners are selected.
+ */
+export function solveParkingOrbitRendezvousProfiles(
+  omm: IssOmmRecord,
+  insertionState: StateVector
+): ParkingRendezvousProfileSearch {
   assertTemeState(insertionState, "Insertion state");
   const insertionTime = parseTimestamp(insertionState.timestampIso);
   const parkingElements = cartesianStateToClassicalElements(EARTH_CENTRAL_BODY, {
@@ -99,7 +128,33 @@ export function solveParkingOrbitRendezvous(
   const transferStep =
     (MAXIMUM_TRANSFER_SECONDS - MINIMUM_TRANSFER_SECONDS) /
     TRANSFER_GRID_INTERVALS;
-  const coarseCandidates: RendezvousCandidate[] = [];
+  const sampledCandidates = new Map<string, RendezvousCandidate | null>();
+
+  const sampleCandidate = (
+    waitSeconds: number,
+    transferDurationSeconds: number,
+    departureState?: StateVector
+  ): RendezvousCandidate | null => {
+    const key = getCandidateKey(waitSeconds, transferDurationSeconds);
+    if (sampledCandidates.has(key)) {
+      return sampledCandidates.get(key) ?? null;
+    }
+
+    const candidate = evaluateCandidate(
+      omm,
+      insertionTime,
+      departureState ?? propagateParkingState(
+        insertionState,
+        insertionTime,
+        waitSeconds
+      ),
+      waitSeconds,
+      transferDurationSeconds,
+      parkingElements.semiMajorAxisMeters
+    );
+    sampledCandidates.set(key, candidate);
+    return candidate;
+  };
 
   for (let waitIndex = 0; waitIndex <= WAIT_GRID_INTERVALS; waitIndex += 1) {
     const waitSeconds = waitIndex * waitStep;
@@ -116,17 +171,15 @@ export function solveParkingOrbitRendezvous(
     ) {
       const transferDurationSeconds =
         MINIMUM_TRANSFER_SECONDS + transferIndex * transferStep;
-      const candidate = evaluateCandidate(
-        omm,
-        insertionTime,
-        departureState,
+      sampleCandidate(
         waitSeconds,
         transferDurationSeconds,
-        parkingElements.semiMajorAxisMeters
+        departureState
       );
-      if (candidate) coarseCandidates.push(candidate);
     }
   }
+
+  const coarseCandidates = getAdmissibleCandidates(sampledCandidates);
 
   if (coarseCandidates.length === 0) {
     throw new RendezvousCandidateNotFoundError();
@@ -144,70 +197,59 @@ export function solveParkingOrbitRendezvous(
   }
   const minimumFuelDeltaVMetersPerSecond =
     minimumFuelCandidate.totalDeltaVMetersPerSecond;
-  const best = coarseCandidates.reduce<RendezvousCandidate | null>(
-    (current, candidate) => chooseBetter(
-      current,
-      rankCandidate(candidate, mode, minimumFuelDeltaVMetersPerSecond)
-    ),
-    null
-  ) ?? minimumFuelCandidate;
 
-  let currentBest: RendezvousCandidate = best;
-  let waitRadius = waitStep;
-  let transferRadius = transferStep;
-
-  for (
-    let iteration = 0;
-    iteration < LOCAL_REFINEMENT_ITERATIONS;
-    iteration += 1
-  ) {
-    let refinedBest: RendezvousCandidate = currentBest;
-
-    for (const waitOffset of [-1, 0, 1]) {
-      const waitSeconds = clamp(
-        currentBest.waitSeconds + waitOffset * waitRadius,
-        0,
-        searchDurationSeconds
-      );
-      const departureState = propagateParkingState(
-        insertionState,
-        insertionTime,
-        waitSeconds
-      );
-
-      for (const transferOffset of [-1, 0, 1]) {
-        const transferDurationSeconds = clamp(
-          currentBest.transferDurationSeconds + transferOffset * transferRadius,
-          MINIMUM_TRANSFER_SECONDS,
-          MAXIMUM_TRANSFER_SECONDS
-        );
-        const candidate = evaluateCandidate(
-          omm,
-          insertionTime,
-          departureState,
-          waitSeconds,
-          transferDurationSeconds,
-          parkingElements.semiMajorAxisMeters
-        );
-        refinedBest = chooseBetter(
-          refinedBest,
-          candidate
-            ? rankCandidate(
-                candidate,
-                mode,
-                minimumFuelDeltaVMetersPerSecond
-              )
-            : null
-        ) ?? refinedBest;
-      }
-    }
-
-    currentBest = refinedBest;
-    waitRadius *= 0.55;
-    transferRadius *= 0.55;
+  // Refine each objective from the same coarse population. The order lets the
+  // fuel-focused basin enrich the catalog before the constrained objectives.
+  for (const profileMode of [
+    "minimum-fuel",
+    "fastest",
+    "balanced"
+  ] as const satisfies readonly RendezvousProfileMode[]) {
+    const seed = selectBestCandidate(
+      getAdmissibleCandidates(sampledCandidates),
+      profileMode,
+      minimumFuelDeltaVMetersPerSecond
+    ) ?? minimumFuelCandidate;
+    refineCandidate(
+      seed,
+      profileMode,
+      minimumFuelDeltaVMetersPerSecond,
+      searchDurationSeconds,
+      waitStep,
+      transferStep,
+      insertionState,
+      insertionTime,
+      sampleCandidate
+    );
   }
 
-  const { score: _score, ...solution } = currentBest;
+  const finalCandidates = getAdmissibleCandidates(sampledCandidates);
+  const solutions = {} as Record<
+    RendezvousProfileMode,
+    ParkingRendezvousSolution
+  >;
+
+  for (const profileMode of RENDEZVOUS_PROFILE_MODES) {
+    const winner = selectBestCandidate(
+      finalCandidates,
+      profileMode,
+      minimumFuelDeltaVMetersPerSecond
+    ) ?? minimumFuelCandidate;
+    solutions[profileMode] = toParkingRendezvousSolution(winner);
+  }
+
+  return {
+    candidates: finalCandidates.map(toParkingRendezvousSolution),
+    solutions,
+    candidateCount: finalCandidates.length,
+    evaluatedPointCount: sampledCandidates.size
+  };
+}
+
+function toParkingRendezvousSolution(
+  candidate: RendezvousCandidate
+): ParkingRendezvousSolution {
+  const { score: _score, ...solution } = candidate;
   return solution;
 }
 
@@ -333,6 +375,105 @@ function evaluateCandidate(
 
     throw error;
   }
+}
+
+function getCandidateKey(
+  waitSeconds: number,
+  transferDurationSeconds: number
+): string {
+  return `${waitSeconds.toFixed(9)}:${transferDurationSeconds.toFixed(9)}`;
+}
+
+function getAdmissibleCandidates(
+  sampledCandidates: Map<string, RendezvousCandidate | null>
+): RendezvousCandidate[] {
+  return [...sampledCandidates.values()].filter(
+    (candidate): candidate is RendezvousCandidate => candidate !== null
+  );
+}
+
+function selectBestCandidate(
+  candidates: RendezvousCandidate[],
+  mode: RendezvousProfileMode,
+  minimumFuelDeltaVMetersPerSecond: number
+): RendezvousCandidate | null {
+  return candidates.reduce<RendezvousCandidate | null>(
+    (current, candidate) => chooseBetter(
+      current,
+      rankCandidate(candidate, mode, minimumFuelDeltaVMetersPerSecond)
+    ),
+    null
+  );
+}
+
+function refineCandidate(
+  seed: RendezvousCandidate,
+  mode: RendezvousProfileMode,
+  minimumFuelDeltaVMetersPerSecond: number,
+  searchDurationSeconds: number,
+  initialWaitRadius: number,
+  initialTransferRadius: number,
+  insertionState: StateVector,
+  insertionTime: Date,
+  sampleCandidate: (
+    waitSeconds: number,
+    transferDurationSeconds: number,
+    departureState?: StateVector
+  ) => RendezvousCandidate | null
+): RendezvousCandidate {
+  let currentBest = seed;
+  let waitRadius = initialWaitRadius;
+  let transferRadius = initialTransferRadius;
+
+  for (
+    let iteration = 0;
+    iteration < LOCAL_REFINEMENT_ITERATIONS;
+    iteration += 1
+  ) {
+    let refinedBest = currentBest;
+
+    for (const waitOffset of [-1, 0, 1]) {
+      const waitSeconds = clamp(
+        currentBest.waitSeconds + waitOffset * waitRadius,
+        0,
+        searchDurationSeconds
+      );
+      const departureState = propagateParkingState(
+        insertionState,
+        insertionTime,
+        waitSeconds
+      );
+
+      for (const transferOffset of [-1, 0, 1]) {
+        const transferDurationSeconds = clamp(
+          currentBest.transferDurationSeconds + transferOffset * transferRadius,
+          MINIMUM_TRANSFER_SECONDS,
+          MAXIMUM_TRANSFER_SECONDS
+        );
+        const candidate = sampleCandidate(
+          waitSeconds,
+          transferDurationSeconds,
+          departureState
+        );
+        refinedBest = chooseBetter(
+          refinedBest,
+          candidate
+            ? rankCandidate(
+                candidate,
+                mode,
+                minimumFuelDeltaVMetersPerSecond
+              )
+            : null
+        ) ?? refinedBest;
+      }
+    }
+
+    currentBest = refinedBest;
+    waitRadius *= 0.55;
+    transferRadius *= 0.55;
+  }
+
+  return currentBest;
 }
 
 function chooseBetter(

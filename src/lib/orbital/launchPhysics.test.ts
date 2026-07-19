@@ -375,45 +375,51 @@ describe("Falcon 9 educational ascent", () => {
     }
   });
 
-  it("ranks three distinct launch profiles for fastest, balanced, and minimum-fuel modes", () => {
-    const buildMode = (
-      rendezvousProfileMode: "fastest" | "balanced" | "minimum-fuel"
-    ) => buildIssGroundLaunchRoute(omm, {
+  it("ranks all modes from one shared set of distinct launch opportunities", () => {
+    const route = buildIssGroundLaunchRoute(omm, {
       routeType: "earth-to-orbit",
       launchSiteId: site.id,
       targetId: "iss",
       departureTimeIso: searchStart.toISOString(),
       autoSelectLaunchWindow: true,
-      rendezvousProfileMode,
+      rendezvousProfileMode: "balanced",
       launchParameters: DEFAULT_FALCON_9_PARAMETERS
     });
-    const fastest = buildMode("fastest");
-    const balanced = buildMode("balanced");
-    const minimumFuel = buildMode("minimum-fuel");
 
-    for (const route of [fastest, balanced, minimumFuel]) {
-      expect(route.launchWindows).toHaveLength(3);
-      expect(route.departureTimeIso).toBe(route.launchWindows[0].departureTimeIso);
-      expect(route.launchWindows.every((window) =>
-        window.profile?.mode === route.rendezvousProfileMode
+    for (const mode of ["fastest", "balanced", "minimum-fuel"] as const) {
+      const rankings = route.launchProfileRankings[mode];
+      expect(rankings).toHaveLength(3);
+      expect(new Set(rankings.map((window) => window.departureTimeIso)).size).toBe(3);
+      expect(rankings.every((window) =>
+        window.profile?.mode === mode
       )).toBe(true);
-      const scores = route.launchWindows.map(
+      const scores = rankings.map(
         (window) => window.profile?.rankingScore ?? Number.POSITIVE_INFINITY
       );
       expect(scores).toEqual([...scores].sort((left, right) => left - right));
     }
 
-    expect(fastest.metrics.durationSeconds).toBeLessThan(
-      balanced.metrics.durationSeconds
+    expect(route.launchWindows).toEqual(route.launchProfileRankings.balanced);
+    expect(route.departureTimeIso).toBe(route.launchWindows[0].departureTimeIso);
+    expect(route.launchProfileSearchSummary?.launchOpportunityCount).toBeGreaterThanOrEqual(3);
+    expect(route.launchProfileSearchSummary?.evaluatedPointCount).toBeGreaterThan(
+      129 * 11
     );
-    expect(balanced.metrics.durationSeconds).toBeLessThan(
-      minimumFuel.metrics.durationSeconds
+    expect(route.launchProfileSearchSummary?.admissibleCandidateCount).toBeGreaterThan(0);
+    const fastest = route.launchProfileRankings.fastest[0].profile!;
+    const balanced = route.launchProfileRankings.balanced[0].profile!;
+    const minimumFuel = route.launchProfileRankings["minimum-fuel"][0].profile!;
+    expect(fastest.modeledRouteDurationSeconds).toBeLessThan(
+      balanced.modeledRouteDurationSeconds
     );
-    expect(fastest.metrics.impulsiveManeuversMetersPerSecond).toBeGreaterThan(
-      balanced.metrics.impulsiveManeuversMetersPerSecond ?? Number.POSITIVE_INFINITY
+    expect(balanced.modeledRouteDurationSeconds).toBeLessThan(
+      minimumFuel.modeledRouteDurationSeconds
     );
-    expect(balanced.metrics.impulsiveManeuversMetersPerSecond).toBeGreaterThan(
-      minimumFuel.metrics.impulsiveManeuversMetersPerSecond ?? Number.POSITIVE_INFINITY
+    expect(fastest.rendezvousDeltaVMetersPerSecond).toBeGreaterThan(
+      balanced.rendezvousDeltaVMetersPerSecond
+    );
+    expect(balanced.rendezvousDeltaVMetersPerSecond).toBeGreaterThan(
+      minimumFuel.rendezvousDeltaVMetersPerSecond
     );
   }, 20_000);
 

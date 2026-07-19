@@ -385,6 +385,15 @@ h2 {
   opacity: 0.72;
 }
 
+.field-hint {
+  color: var(--soft);
+  font-size: 0.56rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+  text-transform: none;
+}
+
 .checkbox-field {
   display: flex;
   align-items: center;

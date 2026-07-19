@@ -31,7 +31,10 @@ preliminary route. It will not be launch guidance or a docking-quality trajector
   hours, matching CelesTrak's published update cadence.
 - The ISS route starts at the selected launch pad. It evaluates plane crossings
   over the next 72 hours and presents the top three complete launch profiles for
-  the selected fastest, balanced, or minimum-fuel rendezvous objective. Every
+  the selected fastest, balanced, or minimum-fuel rendezvous objective. Each
+  launch opportunity builds one shared catalog of admissible coast-and-transfer
+  samples; all three objectives score that same population, while the UI retains
+  one winning trajectory per launch opportunity. Every
   launch site currently listed
   is below the ISS's roughly 51.6° inclination in absolute latitude, so none is
   excluded by direct-injection plane geometry; range corridors and
@@ -64,6 +67,10 @@ preliminary route. It will not be launch guidance or a docking-quality trajector
   within 150 m/s of the fuel minimum. These are trajectory-screening constraints,
   not collision or rendezvous safety, and coast duration and distance remain a
   separate mission leg.
+- The complete visual coast and transfer trajectories are materialized only for
+  the selected winner. Non-selected samples remain compact state-and-metric
+  candidates, and mode changes reuse the top-three rankings from the shared
+  search instead of rerunning every launch opportunity.
 - The parking-orbit-to-ISS leg is a three-dimensional universal-variable Lambert
   solution. It starts at the propagated coast endpoint and reaches the SGP4 ISS
   position without the former position/plane discontinuity. Hohmann calculations

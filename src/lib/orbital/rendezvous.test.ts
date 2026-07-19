@@ -16,7 +16,8 @@ import { findIssLaunchWindows, getLaunchSiteInertialState } from "./launchWindow
 import {
   RendezvousCandidateNotFoundError,
   propagateParkingState,
-  solveParkingOrbitRendezvous
+  solveParkingOrbitRendezvous,
+  solveParkingOrbitRendezvousProfiles
 } from "./rendezvous";
 import { getSpaceportById } from "./spaceports";
 import type { StateVector } from "./types";
@@ -40,7 +41,13 @@ describe("continuous parking-orbit rendezvous search", () => {
       normalize(cross(target.positionMeters, target.velocityMetersPerSecond)),
       DEFAULT_FALCON_9_PARAMETERS
     );
-    const solution = solveParkingOrbitRendezvous(omm, ascent.insertionState);
+    const profileSearch = solveParkingOrbitRendezvousProfiles(
+      omm,
+      ascent.insertionState
+    );
+    const solution = profileSearch.solutions["minimum-fuel"];
+    const fastest = profileSearch.solutions.fastest;
+    const balanced = profileSearch.solutions.balanced;
     const endpoint = propagateTwoBodyUniversal(
       solution.departureState.positionMeters,
       solution.lambert.departureVelocityMetersPerSecond,
@@ -78,6 +85,24 @@ describe("continuous parking-orbit rendezvous search", () => {
     )).toBeLessThan(0.25);
     expect(new Date(solution.departureState.timestampIso).getTime()).toBe(
       solution.transferDeparture.getTime()
+    );
+    expect(profileSearch.evaluatedPointCount).toBeGreaterThan(129 * 11);
+    expect(profileSearch.candidateCount).toBeGreaterThan(0);
+    expect(profileSearch.candidates).toHaveLength(profileSearch.candidateCount);
+    expect(profileSearch.candidateCount).toBeLessThanOrEqual(
+      profileSearch.evaluatedPointCount
+    );
+    expect(fastest.waitSeconds + fastest.transferDurationSeconds).toBeLessThanOrEqual(
+      balanced.waitSeconds + balanced.transferDurationSeconds
+    );
+    expect(balanced.waitSeconds + balanced.transferDurationSeconds).toBeLessThanOrEqual(
+      solution.waitSeconds + solution.transferDurationSeconds
+    );
+    expect(solution.totalDeltaVMetersPerSecond).toBeLessThanOrEqual(
+      balanced.totalDeltaVMetersPerSecond
+    );
+    expect(balanced.totalDeltaVMetersPerSecond).toBeLessThanOrEqual(
+      fastest.totalDeltaVMetersPerSecond
     );
   }, 20_000);
 

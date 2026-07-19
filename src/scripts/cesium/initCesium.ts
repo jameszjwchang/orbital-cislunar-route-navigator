@@ -53,8 +53,7 @@ import {
 } from "@/lib/logarithmicZoom";
 import {
   formatDateTimeUtc,
-  parseUtcDateTimeInput,
-  toUtcDateTimeInputValue
+  parseUtcDateTimeInput
 } from "@/lib/dateTime";
 import {
   getDefaultTargetForRouteType,
@@ -66,8 +65,10 @@ import {
   isTargetId
 } from "@/lib/orbital/routePlanner";
 import type {
+  LaunchProfileRankings,
   LaunchSite,
   LaunchSimulationParameters,
+  LaunchWindowSuggestion,
   RendezvousProfileMode,
   RouteResult,
   RouteType,
@@ -153,6 +154,7 @@ const ROUTE_CHEVRON_LIFT_METERS = 8_000;
 const ROUTE_CHEVRON_WIDTH = 8;
 
 let activeRoute: RouteResult | null = null;
+let launchProfileRankings: LaunchProfileRankings | null = null;
 let liveIssEntity: Entity | null = null;
 let selectedLaunchWindowIso: string | null = null;
 let routeRefreshSequence = 0;
@@ -966,7 +968,9 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
     updateTargetOptions(routeTypeSelect.value, targetSelect);
   }
 
-  routeForm?.addEventListener("input", () => {
+  routeForm?.addEventListener("input", (event) => {
+    const input = event.target as HTMLInputElement;
+    if (input.name === "rendezvousProfileMode") return;
     invalidateLaunchPlan(viewer);
   });
 
@@ -982,6 +986,7 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
 
   routeForm?.addEventListener("submit", (event) => {
     event.preventDefault();
+    launchProfileRankings = null;
     clearSelectedLaunch(viewer);
     if (readRouteType() === "earth-to-orbit") {
       showLaunchWindowLoadingState();
@@ -1000,7 +1005,19 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
     const input = event.target as HTMLInputElement;
     if (input.name !== "rendezvousProfileMode") return;
 
+    const mode = isRendezvousProfileMode(input.value) ? input.value : "balanced";
+    const cachedRankings = launchProfileRankings?.[mode];
     clearSelectedLaunch(viewer);
+    if (
+      readRouteType() === "earth-to-orbit" &&
+      readAutoLaunchWindow() &&
+      cachedRankings &&
+      cachedRankings.length > 0
+    ) {
+      showCachedLaunchProfileRankings(viewer, mode, cachedRankings);
+      return;
+    }
+
     if (readRouteType() === "earth-to-orbit") {
       showLaunchWindowLoadingState();
       void refreshLaunchSuggestions(viewer);
@@ -1143,6 +1160,7 @@ function getConfiguredRoute(
 }
 
 function invalidateLaunchPlan(viewer: Viewer): void {
+  launchProfileRankings = null;
   clearSelectedLaunch(viewer);
   hideLaunchWindows();
 }
@@ -1237,7 +1255,7 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
     viewer.entities.add({
       id: TARGET_ENTITY_ID,
       name: snapshot.name,
-      description: `${snapshot.dataSource}. State epoch: ${formatDateTimeUtc(snapshot.state.timestampIso)} UTC (Zulu).`,
+      description: `${snapshot.dataSource}. State epoch: ${formatDateTimeUtc(snapshot.state.timestampIso)}.`,
       position: statePositionToFixedCartesian(snapshot.state),
       point: {
         color: Color.fromCssColorString("#58d7ff"),
@@ -1795,7 +1813,7 @@ function updateRouteOutput(route: RouteResult): void {
   );
   const launchTimeInput = document.getElementById("launch-time") as HTMLInputElement | null;
   if (launchTimeInput && readAutoLaunchWindow()) {
-    launchTimeInput.value = toUtcDateTimeInputValue(new Date(route.departureTimeIso));
+    launchTimeInput.value = formatDateTimeUtc(route.departureTimeIso);
     launchTimeInput.disabled = true;
   }
 }
@@ -2632,6 +2650,10 @@ function updateLaunchWindowOutput(route: RouteResult): void {
     return;
   }
 
+  if (Object.values(route.launchProfileRankings).some((rankings) => rankings.length > 0)) {
+    launchProfileRankings = route.launchProfileRankings;
+  }
+
   if (section) section.hidden = false;
   setLaunchProfileHeading(route.rendezvousProfileMode);
 
@@ -2651,7 +2673,38 @@ function updateLaunchWindowOutput(route: RouteResult): void {
     return;
   }
 
-  const buttons = route.launchWindows.map((window, index) => {
+  renderLaunchWindowButtons(route.rendezvousProfileMode, route.launchWindows);
+}
+
+function showCachedLaunchProfileRankings(
+  viewer: Viewer,
+  mode: RendezvousProfileMode,
+  rankings: LaunchWindowSuggestion[]
+): void {
+  renderLaunchWindowButtons(mode, rankings);
+  const firstLaunchWindow = document.querySelector<HTMLButtonElement>(
+    "#launch-window-list [data-launch-time]"
+  );
+  const departureTimeIso = firstLaunchWindow?.dataset.launchTime;
+  if (!firstLaunchWindow || !departureTimeIso) return;
+
+  selectedLaunchWindowIso = departureTimeIso;
+  setSelectedLaunchWindowButton(firstLaunchWindow);
+  void refreshSelectedLaunch(viewer, departureTimeIso);
+}
+
+function renderLaunchWindowButtons(
+  mode: RendezvousProfileMode,
+  windows: LaunchWindowSuggestion[]
+): void {
+  const container = document.getElementById("launch-window-list");
+  if (!container) return;
+  const section = document.getElementById("launch-windows");
+  if (section) section.hidden = false;
+  container.removeAttribute("aria-busy");
+  setLaunchProfileHeading(mode);
+
+  const buttons = windows.map((window, index) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "launch-window-button";

@@ -103,6 +103,17 @@ export interface LaunchWindowSuggestion {
   } | null;
 }
 
+export type LaunchProfileRankings = Record<
+  RendezvousProfileMode,
+  LaunchWindowSuggestion[]
+>;
+
+export interface LaunchProfileSearchSummary {
+  launchOpportunityCount: number;
+  evaluatedPointCount: number;
+  admissibleCandidateCount: number;
+}
+
 export interface LaunchSimulationSummary {
   vehicleName: string;
   liftoffCapable: boolean;
@@ -201,6 +212,9 @@ export interface RouteResult extends RouteRequest {
   targetSnapshot: TargetSnapshot | null;
   targetTrajectory: TrajectoryPoint[];
   launchWindows: LaunchWindowSuggestion[];
+  /** Top distinct launch opportunities scored from one shared candidate search. */
+  launchProfileRankings: LaunchProfileRankings;
+  launchProfileSearchSummary: LaunchProfileSearchSummary | null;
   launchSummary: LaunchSimulationSummary | null;
   planningFailure: {
     code: "rendezvous-candidate-not-found";

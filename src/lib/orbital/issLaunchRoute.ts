@@ -1,16 +1,23 @@
 import { createIssSnapshot, propagateIssState, type IssOmmRecord } from "./issEphemeris";
 import { buildIssTransferRoute } from "./issTransfer";
-import { simulateLaunchAscent } from "./launchAscent";
+import { simulateLaunchAscent, type LaunchAscentResult } from "./launchAscent";
 import {
   ISS_LAUNCH_PROFILE_SEARCH_DURATION_SECONDS,
   findIssLaunchWindows,
   getLaunchSiteInertialState
 } from "./launchWindows";
 import { buildParkingOrbitPhasingLeg } from "./parkingOrbitPhasing";
-import { RendezvousCandidateNotFoundError } from "./rendezvous";
+import {
+  RENDEZVOUS_PROFILE_MODES,
+  RendezvousCandidateNotFoundError,
+  solveParkingOrbitRendezvousProfiles,
+  type ParkingRendezvousProfileSearch,
+  type ParkingRendezvousSolution
+} from "./rendezvous";
 import { getSpaceportById } from "./spaceports";
 import type {
   AlternativeLaunchTrajectory,
+  LaunchProfileRankings,
   LaunchWindowSuggestion,
   RendezvousProfileMode,
   RouteMetrics,
@@ -23,10 +30,21 @@ const MAXIMUM_PROFILE_CANDIDATES = 8;
 const PROFILE_RESULT_COUNT = 3;
 const BALANCED_TIME_EQUIVALENT_METERS_PER_SECOND_PER_HOUR = 12;
 
-interface RankedLaunchProfile {
-  route: RouteResult;
+interface EvaluatedLaunchOpportunity {
   window: LaunchWindowSuggestion;
+  ascent: LaunchAscentResult;
+  profileSearch: ParkingRendezvousProfileSearch;
+  suggestions: Record<RendezvousProfileMode, LaunchWindowSuggestion>;
+}
+
+interface RankedLaunchOpportunity {
+  opportunity: EvaluatedLaunchOpportunity;
   suggestion: LaunchWindowSuggestion;
+}
+
+interface PrecomputedLaunchProfile {
+  ascent: LaunchAscentResult;
+  rendezvous?: ParkingRendezvousSolution;
 }
 
 export function buildIssGroundLaunchRoute(
@@ -64,26 +82,16 @@ export function buildIssGroundLaunchRoute(
 function buildIssGroundLaunchAtDeparture(
   omm: IssOmmRecord,
   request: RouteRequest,
-  selectedDeparture: Date
+  selectedDeparture: Date,
+  precomputed?: PrecomputedLaunchProfile
 ): RouteResult {
-  const site = getSpaceportById(request.launchSiteId);
   const launchRequest: RouteRequest = {
     ...request,
     departureTimeIso: selectedDeparture.toISOString(),
     autoSelectLaunchWindow: false
   };
-  const targetAtLaunch = propagateIssState(omm, selectedDeparture);
-  const targetOrbitNormal = normalize(
-    cross(targetAtLaunch.positionMeters, targetAtLaunch.velocityMetersPerSecond)
-  );
-  const siteState = getLaunchSiteInertialState(site, selectedDeparture);
-  const ascent = simulateLaunchAscent(
-    selectedDeparture,
-    siteState.positionMeters,
-    siteState.velocityMetersPerSecond,
-    targetOrbitNormal,
-    request.launchParameters
-  );
+  const ascent = precomputed?.ascent ??
+    simulateIssLaunchAscent(omm, request, selectedDeparture);
   if (!ascent.summary.success) {
     const targetSnapshot = createIssSnapshot(omm, selectedDeparture);
 
@@ -97,6 +105,8 @@ function buildIssGroundLaunchAtDeparture(
       targetSnapshot,
       targetTrajectory: [],
       launchWindows: [],
+      launchProfileRankings: createEmptyLaunchProfileRankings(),
+      launchProfileSearchSummary: null,
       launchSummary: ascent.summary,
       planningFailure: null,
       alternativeLaunchTrajectories: [],
@@ -109,47 +119,15 @@ function buildIssGroundLaunchAtDeparture(
     phasing = buildParkingOrbitPhasingLeg(
       omm,
       ascent.insertionState,
-      request.rendezvousProfileMode
+      request.rendezvousProfileMode,
+      precomputed?.rendezvous
     );
   } catch (error) {
     if (!(error instanceof RendezvousCandidateNotFoundError)) {
       throw error;
     }
 
-    const targetSnapshot = createIssSnapshot(
-      omm,
-      new Date(ascent.insertionState.timestampIso)
-    );
-    const planningMessage =
-      "Parking orbit was reached, but the bounded search found no Lambert intercept satisfying the 180 km transfer-periapsis constraint.";
-
-    return {
-      ...launchRequest,
-      id: `iss-ground-launch-${selectedDeparture.toISOString()}`,
-      targetName: targetSnapshot.name,
-      legs: [ascent.leg],
-      metrics: ascent.leg.metrics,
-      assumptions: [
-        ...ascent.leg.assumptions,
-        {
-          id: "rendezvous-candidate-not-found",
-          title: "No admissible intercept found",
-          detail: planningMessage,
-          consequence:
-            "The result ends at parking orbit and must not be interpreted as a completed ISS route."
-        }
-      ],
-      targetSnapshot,
-      targetTrajectory: [],
-      launchWindows: [],
-      launchSummary: ascent.summary,
-      planningFailure: {
-        code: "rendezvous-candidate-not-found",
-        message: planningMessage
-      },
-      alternativeLaunchTrajectories: [],
-      generatedAtIso: new Date().toISOString()
-    };
+    return buildRendezvousFailureRoute(omm, launchRequest, ascent);
   }
   const transfer = buildIssTransferRoute(
     omm,
@@ -178,8 +156,73 @@ function buildIssGroundLaunchAtDeparture(
       ...transfer.assumptions
     ],
     launchWindows: [],
+    launchProfileRankings: createEmptyLaunchProfileRankings(),
+    launchProfileSearchSummary: null,
     launchSummary: ascent.summary,
     planningFailure: null,
+    alternativeLaunchTrajectories: [],
+    generatedAtIso: new Date().toISOString()
+  };
+}
+
+function simulateIssLaunchAscent(
+  omm: IssOmmRecord,
+  request: RouteRequest,
+  departure: Date
+): LaunchAscentResult {
+  const site = getSpaceportById(request.launchSiteId);
+  const targetAtLaunch = propagateIssState(omm, departure);
+  const targetOrbitNormal = normalize(
+    cross(targetAtLaunch.positionMeters, targetAtLaunch.velocityMetersPerSecond)
+  );
+  const siteState = getLaunchSiteInertialState(site, departure);
+  return simulateLaunchAscent(
+    departure,
+    siteState.positionMeters,
+    siteState.velocityMetersPerSecond,
+    targetOrbitNormal,
+    request.launchParameters
+  );
+}
+
+function buildRendezvousFailureRoute(
+  omm: IssOmmRecord,
+  launchRequest: RouteRequest,
+  ascent: LaunchAscentResult
+): RouteResult {
+  const targetSnapshot = createIssSnapshot(
+    omm,
+    new Date(ascent.insertionState.timestampIso)
+  );
+  const planningMessage =
+    "Parking orbit was reached, but the bounded search found no Lambert intercept satisfying the 180 km transfer-periapsis constraint.";
+
+  return {
+    ...launchRequest,
+    id: `iss-ground-launch-${launchRequest.departureTimeIso}`,
+    targetName: targetSnapshot.name,
+    legs: [ascent.leg],
+    metrics: ascent.leg.metrics,
+    assumptions: [
+      ...ascent.leg.assumptions,
+      {
+        id: "rendezvous-candidate-not-found",
+        title: "No admissible intercept found",
+        detail: planningMessage,
+        consequence:
+          "The result ends at parking orbit and must not be interpreted as a completed ISS route."
+      }
+    ],
+    targetSnapshot,
+    targetTrajectory: [],
+    launchWindows: [],
+    launchProfileRankings: createEmptyLaunchProfileRankings(),
+    launchProfileSearchSummary: null,
+    launchSummary: ascent.summary,
+    planningFailure: {
+      code: "rendezvous-candidate-not-found",
+      message: planningMessage
+    },
     alternativeLaunchTrajectories: [],
     generatedAtIso: new Date().toISOString()
   };
@@ -190,62 +233,122 @@ function buildRankedLaunchProfiles(
   request: RouteRequest,
   windows: LaunchWindowSuggestion[]
 ): RouteResult {
-  const evaluated: RankedLaunchProfile[] = [];
+  const evaluated: EvaluatedLaunchOpportunity[] = [];
   let firstRoute: RouteResult | null = null;
 
   for (const window of windows) {
-    const route = buildIssGroundLaunchAtDeparture(
-      omm,
-      request,
-      new Date(window.departureTimeIso)
-    );
-    firstRoute ??= route;
+    const departure = new Date(window.departureTimeIso);
+    const ascent = simulateIssLaunchAscent(omm, request, departure);
 
-    if (route.launchSummary?.liftoffCapable === false) {
+    if (!ascent.summary.success) {
+      const route = buildIssGroundLaunchAtDeparture(
+        omm,
+        request,
+        departure,
+        { ascent }
+      );
+      firstRoute ??= route;
+
+      if (route.launchSummary?.liftoffCapable !== false) continue;
       return {
         ...route,
         launchWindows: windows.slice(0, PROFILE_RESULT_COUNT)
       };
     }
 
-    const suggestion = createRankedSuggestion(
-      window,
-      route,
-      request.rendezvousProfileMode
-    );
-    if (suggestion) evaluated.push({ route, window, suggestion });
+    let profileSearch: ParkingRendezvousProfileSearch;
+    try {
+      profileSearch = solveParkingOrbitRendezvousProfiles(
+        omm,
+        ascent.insertionState
+      );
+    } catch (error) {
+      if (!(error instanceof RendezvousCandidateNotFoundError)) throw error;
+      firstRoute ??= buildRendezvousFailureRoute(
+        omm,
+        {
+          ...request,
+          departureTimeIso: departure.toISOString(),
+          autoSelectLaunchWindow: false
+        },
+        ascent
+      );
+      continue;
+    }
+
+    const suggestions = {} as Record<
+      RendezvousProfileMode,
+      LaunchWindowSuggestion
+    >;
+    for (const mode of RENDEZVOUS_PROFILE_MODES) {
+      suggestions[mode] = createRankedSuggestion(
+        window,
+        ascent,
+        profileSearch.solutions[mode],
+        mode
+      );
+    }
+    evaluated.push({ window, ascent, profileSearch, suggestions });
   }
 
-  evaluated.sort((left, right) => {
-    const scoreDifference =
-      (left.suggestion.profile?.rankingScore ?? Number.POSITIVE_INFINITY) -
-      (right.suggestion.profile?.rankingScore ?? Number.POSITIVE_INFINITY);
-    if (Math.abs(scoreDifference) > 1e-9) return scoreDifference;
-    return new Date(left.window.departureTimeIso).getTime() -
-      new Date(right.window.departureTimeIso).getTime();
-  });
+  const rankedByMode = {} as Record<
+    RendezvousProfileMode,
+    RankedLaunchOpportunity[]
+  >;
+  const launchProfileRankings = {} as LaunchProfileRankings;
+  for (const mode of RENDEZVOUS_PROFILE_MODES) {
+    const ranked = rankLaunchOpportunities(evaluated, mode);
+    rankedByMode[mode] = ranked;
+    launchProfileRankings[mode] = ranked.map(({ suggestion }) => suggestion);
+  }
 
-  const ranked = evaluated.slice(0, PROFILE_RESULT_COUNT);
+  const ranked = rankedByMode[request.rendezvousProfileMode];
+  const launchProfileSearchSummary = {
+    launchOpportunityCount: evaluated.length,
+    evaluatedPointCount: evaluated.reduce(
+      (total, opportunity) =>
+        total + opportunity.profileSearch.evaluatedPointCount,
+      0
+    ),
+    admissibleCandidateCount: evaluated.reduce(
+      (total, opportunity) =>
+        total + opportunity.profileSearch.candidates.length,
+      0
+    )
+  };
   if (ranked.length === 0) {
     if (!firstRoute) {
       throw new Error("No ISS launch profile could be evaluated.");
     }
     return {
       ...firstRoute,
-      launchWindows: windows.slice(0, PROFILE_RESULT_COUNT)
+      launchWindows: windows.slice(0, PROFILE_RESULT_COUNT),
+      launchProfileRankings,
+      launchProfileSearchSummary
     };
   }
 
   const selected = ranked[0];
+  const selectedRoute = buildIssGroundLaunchAtDeparture(
+    omm,
+    request,
+    new Date(selected.opportunity.window.departureTimeIso),
+    {
+      ascent: selected.opportunity.ascent,
+      rendezvous:
+        selected.opportunity.profileSearch.solutions[request.rendezvousProfileMode]
+    }
+  );
   return {
-    ...selected.route,
-    launchWindows: ranked.map((profile) => profile.suggestion),
-    alternativeLaunchTrajectories: ranked.slice(1).map((profile) => {
-      const ascent = profile.route.legs.find((leg) => leg.type === "launch-ascent");
+    ...selectedRoute,
+    launchWindows: launchProfileRankings[request.rendezvousProfileMode],
+    launchProfileRankings,
+    launchProfileSearchSummary,
+    alternativeLaunchTrajectories: ranked.slice(1).map(({ opportunity, suggestion }) => {
       return {
-        window: profile.suggestion,
-        trajectory: ascent?.trajectory ?? [],
-        success: profile.route.launchSummary?.success === true
+        window: suggestion,
+        trajectory: opportunity.ascent.leg.trajectory,
+        success: opportunity.ascent.summary.success
       };
     })
   };
@@ -253,41 +356,52 @@ function buildRankedLaunchProfiles(
 
 function createRankedSuggestion(
   window: LaunchWindowSuggestion,
-  route: RouteResult,
+  ascent: LaunchAscentResult,
+  rendezvous: ParkingRendezvousSolution,
   mode: RendezvousProfileMode
-): LaunchWindowSuggestion | null {
-  if (route.launchSummary?.success !== true || route.planningFailure !== null) {
-    return null;
-  }
-
-  const phasing = route.legs.find((leg) => leg.type === "parking-orbit-coast");
-  const transfer = route.legs.find((leg) => leg.type === "transfer");
+): LaunchWindowSuggestion {
+  const modeledRouteDurationSeconds =
+    ascent.leg.metrics.durationSeconds +
+    rendezvous.waitSeconds +
+    rendezvous.transferDurationSeconds;
   const rendezvousDeltaVMetersPerSecond =
-    route.metrics.impulsiveManeuversMetersPerSecond;
-  if (
-    !phasing ||
-    !transfer ||
-    rendezvousDeltaVMetersPerSecond === null ||
-    !Number.isFinite(rendezvousDeltaVMetersPerSecond)
-  ) {
-    return null;
-  }
+    rendezvous.totalDeltaVMetersPerSecond;
 
   return {
     ...window,
     profile: {
       mode,
-      modeledRouteDurationSeconds: route.metrics.durationSeconds,
-      parkingOrbitWaitSeconds: phasing.metrics.durationSeconds,
-      transferDurationSeconds: transfer.metrics.durationSeconds,
+      modeledRouteDurationSeconds,
+      parkingOrbitWaitSeconds: rendezvous.waitSeconds,
+      transferDurationSeconds: rendezvous.transferDurationSeconds,
       rendezvousDeltaVMetersPerSecond,
       rankingScore: getProfileRankingScore(
         mode,
-        route.metrics.durationSeconds,
+        modeledRouteDurationSeconds,
         rendezvousDeltaVMetersPerSecond
       )
     }
   };
+}
+
+function rankLaunchOpportunities(
+  opportunities: EvaluatedLaunchOpportunity[],
+  mode: RendezvousProfileMode
+): RankedLaunchOpportunity[] {
+  return opportunities
+    .map((opportunity) => ({
+      opportunity,
+      suggestion: opportunity.suggestions[mode]
+    }))
+    .sort((left, right) => {
+      const scoreDifference =
+        (left.suggestion.profile?.rankingScore ?? Number.POSITIVE_INFINITY) -
+        (right.suggestion.profile?.rankingScore ?? Number.POSITIVE_INFINITY);
+      if (Math.abs(scoreDifference) > 1e-9) return scoreDifference;
+      return new Date(left.opportunity.window.departureTimeIso).getTime() -
+        new Date(right.opportunity.window.departureTimeIso).getTime();
+    })
+    .slice(0, PROFILE_RESULT_COUNT);
 }
 
 function getProfileRankingScore(
@@ -390,4 +504,12 @@ function parseDate(value: string): Date {
     throw new Error(`Invalid launch-window search time: ${value}`);
   }
   return date;
+}
+
+function createEmptyLaunchProfileRankings(): LaunchProfileRankings {
+  return {
+    fastest: [],
+    balanced: [],
+    "minimum-fuel": []
+  };
 }
