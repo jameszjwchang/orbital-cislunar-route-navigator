@@ -1008,14 +1008,9 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
 
   routeForm?.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (profileModeSelector) profileModeSelector.hidden = false;
     launchProfileRankings = null;
     clearSelectedLaunch(viewer);
-    if (readRouteType() === "earth-to-orbit") {
-      showLaunchWindowLoadingState();
-    } else {
-      hideLaunchWindows();
-    }
+    hideLaunchPlanningPanels();
     void refreshLaunchSuggestions(viewer);
   });
 
@@ -1037,12 +1032,12 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
       cachedRankings &&
       cachedRankings.length > 0
     ) {
-      showCachedLaunchProfileRankings(viewer, mode, cachedRankings);
+      showCachedLaunchProfileRankings(viewer, cachedRankings);
       return;
     }
 
     if (readRouteType() === "earth-to-orbit") {
-      showLaunchWindowLoadingState();
+      hideLaunchPlanningPanels();
       void refreshLaunchSuggestions(viewer);
     }
   });
@@ -1079,14 +1074,23 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
 
 async function refreshLaunchSuggestions(viewer: Viewer): Promise<void> {
   const refreshSequence = ++routeRefreshSequence;
+  setCalculateButtonLoading(true);
+  hideLaunchPlanningPanels();
 
   try {
+    await waitForLoadingIndicatorPaint();
+
+    if (refreshSequence !== routeRefreshSequence) {
+      return;
+    }
+
     const route = await getConfiguredRoute();
 
     if (refreshSequence !== routeRefreshSequence) {
       return;
     }
 
+    setRendezvousProfileSelectorVisible(route.routeType === "earth-to-orbit");
     updateLaunchWindowOutput(route);
 
     const firstLaunchWindow = document.querySelector<HTMLButtonElement>(
@@ -1107,6 +1111,10 @@ async function refreshLaunchSuggestions(viewer: Viewer): Promise<void> {
 
     console.error("Unable to calculate launch opportunities.", error);
     showLaunchWindowErrorState();
+  } finally {
+    if (refreshSequence === routeRefreshSequence) {
+      setCalculateButtonLoading(false);
+    }
   }
 }
 
@@ -1185,12 +1193,9 @@ function getConfiguredRoute(
 
 function invalidateLaunchPlan(viewer: Viewer): void {
   launchProfileRankings = null;
-  const profileModeSelector = document.getElementById(
-    "rendezvous-profile-mode"
-  );
-  if (profileModeSelector) profileModeSelector.hidden = true;
+  setCalculateButtonLoading(false);
   clearSelectedLaunch(viewer);
-  hideLaunchWindows();
+  hideLaunchPlanningPanels();
 }
 
 function clearSelectedLaunch(viewer: Viewer): void {
@@ -1210,6 +1215,39 @@ function setFullRouteButtonEnabled(enabled: boolean): void {
   if (button) {
     button.disabled = !enabled;
   }
+}
+
+function hideLaunchPlanningPanels(): void {
+  setRendezvousProfileSelectorVisible(false);
+  hideLaunchWindows();
+}
+
+function setRendezvousProfileSelectorVisible(visible: boolean): void {
+  const selector = document.getElementById("rendezvous-profile-mode");
+  if (selector) selector.hidden = !visible;
+}
+
+function setCalculateButtonLoading(isLoading: boolean): void {
+  const button = document.querySelector<HTMLButtonElement>(".calculate-button");
+  const label = button?.querySelector<HTMLElement>(".calculate-button-label");
+  if (!button || !label) return;
+
+  button.disabled = isLoading;
+  label.textContent = isLoading ? "Calculating routes…" : "Calculate launch";
+
+  if (isLoading) {
+    button.setAttribute("aria-busy", "true");
+  } else {
+    button.removeAttribute("aria-busy");
+  }
+}
+
+function waitForLoadingIndicatorPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => resolve());
+    });
+  });
 }
 
 function drawRoute(viewer: Viewer, route: RouteResult): void {
@@ -2757,7 +2795,6 @@ function updateLaunchWindowOutput(route: RouteResult): void {
   }
 
   if (section) section.hidden = false;
-  setLaunchProfileHeading(route.rendezvousProfileMode);
 
   if (route.launchSummary?.success === false) {
     const launch = route.launchSummary;
@@ -2775,15 +2812,14 @@ function updateLaunchWindowOutput(route: RouteResult): void {
     return;
   }
 
-  renderLaunchWindowButtons(route.rendezvousProfileMode, route.launchWindows);
+  renderLaunchWindowButtons(route.launchWindows);
 }
 
 function showCachedLaunchProfileRankings(
   viewer: Viewer,
-  mode: RendezvousProfileMode,
   rankings: LaunchWindowSuggestion[]
 ): void {
-  renderLaunchWindowButtons(mode, rankings);
+  renderLaunchWindowButtons(rankings);
   const firstLaunchWindow = document.querySelector<HTMLButtonElement>(
     "#launch-window-list [data-launch-time]"
   );
@@ -2795,16 +2831,12 @@ function showCachedLaunchProfileRankings(
   void refreshSelectedLaunch(viewer, departureTimeIso);
 }
 
-function renderLaunchWindowButtons(
-  mode: RendezvousProfileMode,
-  windows: LaunchWindowSuggestion[]
-): void {
+function renderLaunchWindowButtons(windows: LaunchWindowSuggestion[]): void {
   const container = document.getElementById("launch-window-list");
   if (!container) return;
   const section = document.getElementById("launch-windows");
   if (section) section.hidden = false;
   container.removeAttribute("aria-busy");
-  setLaunchProfileHeading(mode);
 
   const buttons = windows.map((window, index) => {
     const button = document.createElement("button");
@@ -2830,31 +2862,6 @@ function renderLaunchWindowButtons(
     return button;
   });
   container.replaceChildren(...buttons);
-}
-
-function showLaunchWindowLoadingState(): void {
-  const section = document.getElementById("launch-windows");
-  const container = document.getElementById("launch-window-list");
-  if (!section || !container) return;
-
-  section.hidden = false;
-  container.setAttribute("aria-busy", "true");
-  container.replaceChildren(
-    createTextElement("span", "Ranking launch profiles across 72 hours…", "muted-copy")
-  );
-}
-
-function setLaunchProfileHeading(mode: RendezvousProfileMode): void {
-  const title = document.getElementById("launch-window-title");
-  const subtitle = title?.parentElement?.querySelector("small");
-  if (title) {
-    title.textContent = mode === "fastest"
-      ? "Fastest rendezvous profiles"
-      : mode === "minimum-fuel"
-        ? "Minimum-fuel profiles"
-        : "Balanced operational profiles";
-  }
-  if (subtitle) subtitle.textContent = "Top 3 within 72 h";
 }
 
 function showLaunchWindowErrorState(): void {

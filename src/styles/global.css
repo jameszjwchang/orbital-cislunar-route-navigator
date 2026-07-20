@@ -478,14 +478,53 @@ h2 {
   transform: translateX(0);
 }
 
+.calculate-button[aria-busy="true"] {
+  border-color: var(--accent-bright);
+  background: var(--accent);
+  color: #020304;
+  cursor: wait;
+  opacity: 1;
+}
+
+.calculate-button[aria-busy="true"]::before {
+  background: var(--accent);
+  transform: translateX(0);
+}
+
 .calculate-button > span {
   position: relative;
   z-index: 1;
 }
 
 .button-arrow {
+  display: grid;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  place-items: center;
   font-size: 1.1rem;
   font-weight: 400;
+}
+
+.calculate-button[aria-busy="true"] .button-arrow {
+  border: 2px solid rgba(2, 3, 4, 0.25);
+  border-top-color: #020304;
+  border-radius: 50%;
+  font-size: 0;
+  animation: calculate-button-spin 700ms linear infinite;
+  will-change: transform;
+}
+
+@keyframes calculate-button-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calculate-button[aria-busy="true"] .button-arrow {
+    animation: none;
+  }
 }
 
 .profile-mode-selector {
@@ -494,8 +533,7 @@ h2 {
   min-width: 0;
   margin: 0;
   border: 0;
-  border-top: 1px solid var(--line);
-  padding: 18px 0 0;
+  padding: 0;
 }
 
 .profile-mode-selector[hidden] {
@@ -503,6 +541,11 @@ h2 {
 }
 
 .profile-mode-selector legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
   padding: 0;
   color: var(--text);
   font-size: 0.64rem;
@@ -510,6 +553,13 @@ h2 {
   letter-spacing: 0.08em;
   line-height: 1.35;
   text-transform: uppercase;
+}
+
+.profile-mode-selector legend small {
+  color: var(--soft);
+  font-size: 0.54rem;
+  letter-spacing: 0.06em;
+  text-align: right;
 }
 
 .profile-mode-options {
@@ -561,7 +611,12 @@ h2 {
   outline-offset: -1px;
 }
 
-.launch-windows,
+.launch-windows {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+}
+
 .route-output {
   display: grid;
   gap: 10px;
@@ -575,27 +630,6 @@ h2 {
 
 .route-output[hidden] {
   display: none;
-}
-
-.section-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--text);
-  font-size: 0.64rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  line-height: 1.35;
-  text-transform: uppercase;
-}
-
-.section-heading small {
-  max-width: 90px;
-  color: var(--soft);
-  font-size: 0.54rem;
-  letter-spacing: 0.06em;
-  text-align: right;
 }
 
 .launch-window-list {

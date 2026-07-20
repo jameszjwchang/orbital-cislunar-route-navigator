@@ -206,13 +206,16 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
     </details>
 
     <button class="calculate-button" type="submit">
-      <span>Calculate launch</span>
+      <span class="calculate-button-label" aria-live="polite">Calculate launch</span>
       <span class="button-arrow" aria-hidden="true">→</span>
     </button>
   </form>
 
   <fieldset class="profile-mode-selector" id="rendezvous-profile-mode" hidden>
-    <legend>Rendezvous objective</legend>
+    <legend>
+      <span>Rendezvous objective</span>
+      <small>Top 3 within 72 h</small>
+    </legend>
     <div class="profile-mode-options">
       <label>
         <input type="radio" name="rendezvousProfileMode" value="fastest" />
@@ -232,14 +235,10 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
   <section
     id="launch-windows"
     class="launch-windows"
-    aria-labelledby="launch-window-title"
+    aria-label="Ranked launch profiles"
     aria-live="polite"
     hidden
   >
-    <div class="section-heading">
-      <span id="launch-window-title">Balanced operational profiles</span>
-      <small>Top 3 within 72 h</small>
-    </div>
     <div id="launch-window-list" class="launch-window-list"></div>
   </section>
 
