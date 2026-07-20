@@ -1,6 +1,10 @@
 export type RouteType = "earth-to-orbit" | "earth-to-moon";
 export type TargetId = "iss" | "moon";
 export type RendezvousProfileMode = "fastest" | "minimum-fuel" | "balanced";
+export type LaunchAccelerationPhase =
+  | "first-stage ascent"
+  | "second-stage insertion burn"
+  | "second-stage circularization burn";
 
 export type ReferenceFrame = "TEME" | "ITRF" | "MOON_FIXED";
 export type MissionLegType =
@@ -48,12 +52,16 @@ export interface RouteMetrics {
   ascentDeliveredMetersPerSecond: number | null;
   /** Sum of modeled instantaneous maneuver magnitudes. */
   impulsiveManeuversMetersPerSecond: number | null;
-  /** Sum of all modeled ascent-delivered and impulsive delta-v contributions. */
+  /** Integrated thrust acceleration delivered after parking-orbit insertion. */
+  finiteBurnDeliveredMetersPerSecond: number | null;
+  /** Sum of all modeled ascent-delivered, finite-burn, and impulsive contributions. */
   totalModeledMetersPerSecond: number | null;
   /** Backward-compatible alias for totalModeledMetersPerSecond when available. */
   deltaVMetersPerSecond: number | null;
   /** Propellant consumed by the modeled launch-ascent leg, when present. */
   ascentPropellantKilograms: number | null;
+  /** Propellant consumed by the payload spacecraft after launch-vehicle separation. */
+  spacecraftPropellantKilograms: number | null;
   /**
    * Total propellant across every modeled propulsive leg. Null when any required
    * propulsion or vehicle-mass model is missing.
@@ -85,6 +93,14 @@ export interface LaunchSimulationParameters {
   integrationTimeStepSeconds: number;
   stage1: RocketStageParameters;
   stage2: RocketStageParameters;
+}
+
+export interface TransferVehicleParameters {
+  propellantMassKilograms: number;
+  thrustNewtons: number;
+  specificImpulseSeconds: number;
+  maximumProperAccelerationG: number;
+  integrationTimeStepSeconds: number;
 }
 
 export interface LaunchWindowSuggestion {
@@ -138,10 +154,32 @@ export interface LaunchSimulationSummary {
   dynamicPressureTargetExceeded: boolean;
   peakMach: number;
   peakProperAccelerationG: number;
+  peakProperAccelerationElapsedSeconds: number | null;
+  peakProperAccelerationPhase: LaunchAccelerationPhase | null;
+  accelerationLimitG: number;
+  /** Powered-flight time during which the ideal controller requested acceleration throttling. */
+  accelerationLimitActiveSeconds: number;
+  /** True when minimum throttle or another modeled force prevented the requested cap. */
+  accelerationLimitExceeded: boolean;
   gravityLossMetersPerSecond: number;
   dragLossMetersPerSecond: number;
   success: boolean;
   warning: string | null;
+}
+
+export interface TransferSimulationSummary {
+  vehicleName: string;
+  initialMassKilograms: number;
+  dryMassKilograms: number;
+  finalMassKilograms: number;
+  propellantCapacityKilograms: number;
+  propellantConsumedKilograms: number;
+  propellantRemainingKilograms: number;
+  departureBurnDurationSeconds: number;
+  arrivalBurnDurationSeconds: number;
+  peakProperAccelerationG: number;
+  accelerationLimitG: number;
+  boundaryVelocityErrorMetersPerSecond: number;
 }
 
 export interface AlternativeLaunchTrajectory {
@@ -185,6 +223,7 @@ export interface RouteRequest {
   autoSelectLaunchWindow: boolean;
   rendezvousProfileMode: RendezvousProfileMode;
   launchParameters: LaunchSimulationParameters;
+  transferVehicleParameters: TransferVehicleParameters;
 }
 
 export interface TargetSnapshot {
@@ -216,6 +255,7 @@ export interface RouteResult extends RouteRequest {
   launchProfileRankings: LaunchProfileRankings;
   launchProfileSearchSummary: LaunchProfileSearchSummary | null;
   launchSummary: LaunchSimulationSummary | null;
+  transferSummary: TransferSimulationSummary | null;
   planningFailure: {
     code: "rendezvous-candidate-not-found";
     message: string;

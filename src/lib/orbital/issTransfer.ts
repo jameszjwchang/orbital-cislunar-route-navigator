@@ -8,6 +8,10 @@ import {
   sampleIssOrbit,
   type IssOmmRecord
 } from "./issEphemeris";
+import {
+  solveFiniteBurnTransfer,
+  type FiniteBurnTransferSolution
+} from "./finiteBurnTransfer";
 import { propagateTwoBodyUniversal } from "./lambert";
 import {
   EARTH_CENTRAL_BODY,
@@ -24,6 +28,7 @@ import type {
   RouteResult,
   StateVector,
   TrajectoryPoint,
+  TransferSimulationSummary,
   Vector3Meters
 } from "./types";
 import {
@@ -51,61 +56,60 @@ export function buildIssTransferRoute(
   }
   const parkingRadius = parkingRadiusOverrideMeters ??
     EARTH_RADIUS_METERS + request.launchParameters.targetParkingAltitudeMeters;
-  const timing = rendezvous ?? solveIdealIssTransferTiming(
+  const rendezvousSolution = rendezvous ?? createCoplanarRendezvous(
     omm,
     departure,
     parkingRadius
   );
-  const { transferDurationSeconds, targetArrivalState } = timing;
+  const { transferDurationSeconds } = rendezvousSolution;
   const transferAssumptions = createTransferAssumptions(
     parkingRadius,
     rendezvous !== undefined
   );
-  const transferTrajectory = rendezvous
-    ? sampleLambertTransfer(rendezvous)
-    : sampleCoplanarTransfer(
-        departure,
-        parkingRadius,
-        targetArrivalState,
-        transferDurationSeconds
-      );
-  const transferStart = transferTrajectory[0];
-  const transferEnd = transferTrajectory[transferTrajectory.length - 1];
-  const departureBurn = rendezvous
-    ? rendezvous.departureDeltaVMetersPerSecond
-    : Math.abs(
-        magnitude(transferStart.velocityMetersPerSecond) -
-          circularOrbitSpeed(EARTH_CENTRAL_BODY, parkingRadius)
-      );
-  const insertionBurn = rendezvous
-    ? rendezvous.arrivalDeltaVMetersPerSecond
-    : distance(
-        transferEnd.velocityMetersPerSecond,
-        targetArrivalState.velocityMetersPerSecond
-      );
+  const finiteTransfer = solveFiniteBurnTransfer(
+    rendezvousSolution,
+    request.transferVehicleParameters,
+    request.launchParameters.payloadMassKilograms
+  );
+  const transferTrajectory = sampleFiniteTransfer(finiteTransfer);
+  const insertionTrajectory = finiteTransfer.arrivalBurn.trajectory;
   const transferDistance = sumPathLength(
     transferTrajectory.map((point) => point.positionMeters)
   );
-  const transferMetrics = createMetrics(
-    transferDurationSeconds,
-    transferDistance,
-    departureBurn
+  const insertionDistance = sumPathLength(
+    insertionTrajectory.map((point) => point.positionMeters)
   );
-  const insertionMetrics = createMetrics(0, 0, insertionBurn);
+  const transferLegDurationSeconds =
+    finiteTransfer.departureBurn.durationSeconds +
+    finiteTransfer.coastDurationSeconds;
+  const transferMetrics = createMetrics(
+    transferLegDurationSeconds,
+    transferDistance,
+    finiteTransfer.departureBurn.deliveredDeltaVMetersPerSecond,
+    finiteTransfer.departureBurn.propellantKilograms,
+    finiteTransfer.departureBurn.peakProperAccelerationG
+  );
+  const insertionMetrics = createMetrics(
+    finiteTransfer.arrivalBurn.durationSeconds,
+    insertionDistance,
+    finiteTransfer.arrivalBurn.deliveredDeltaVMetersPerSecond,
+    finiteTransfer.arrivalBurn.propellantKilograms,
+    finiteTransfer.arrivalBurn.peakProperAccelerationG
+  );
   const transferLeg: MissionLeg = {
     id: "parking-orbit-to-iss-transfer",
     name: `${formatAltitudeKilometers(parkingRadius)} parking orbit to ISS intercept`,
     type: "transfer",
     model: {
       name: rendezvous
-        ? "Three-dimensional Lambert intercept"
-        : "Coplanar Hohmann-style transfer",
-      fidelity: "analytical",
+        ? "Finite-burn three-dimensional intercept"
+        : "Finite-burn coplanar intercept",
+      fidelity: "numerical",
       referenceFrame: "TEME",
       propagator: rendezvous
-        ? "Universal-variable Lambert solve and two-body propagation"
-        : "Two-body Kepler propagation",
-      forces: ["Central Earth gravity"],
+        ? "RK4 finite burns with a retargeted universal-variable Lambert coast"
+        : "RK4 finite burns with a retargeted two-body coast",
+      forces: ["Central Earth gravity", "Throttle-limited spacecraft thrust"],
       dataSource: "CelesTrak GP OMM and satellite.js SGP4 target state",
       dataEpochIso: normalizeOmmEpoch(omm.EPOCH)
     },
@@ -115,21 +119,15 @@ export function buildIssTransferRoute(
       (assumption) => assumption.id !== "no-docking"
     )
   };
-  const insertionState: TrajectoryPoint = {
-    ...targetArrivalState,
-    massKilograms: transferEnd.massKilograms,
-    label: "ISS orbit insertion",
-    elapsedSeconds: 0
-  };
   const insertionLeg: MissionLeg = {
     id: "iss-orbit-insertion",
     name: "ISS velocity matching burn",
     type: "orbit-insertion",
     model: {
       ...transferLeg.model,
-      name: "Impulsive velocity match"
+      name: "Finite ISS velocity match"
     },
-    trajectory: [insertionState],
+    trajectory: insertionTrajectory,
     metrics: insertionMetrics,
     assumptions: transferAssumptions.slice(2)
   };
@@ -137,8 +135,15 @@ export function buildIssTransferRoute(
   const estimatedPeriodSeconds = SECONDS_PER_DAY / Number(omm.MEAN_MOTION);
   const totalMetrics = createMetrics(
     transferDurationSeconds,
-    transferDistance,
-    departureBurn + insertionBurn
+    transferDistance + insertionDistance,
+    finiteTransfer.departureBurn.deliveredDeltaVMetersPerSecond +
+      finiteTransfer.arrivalBurn.deliveredDeltaVMetersPerSecond,
+    finiteTransfer.totalPropellantKilograms,
+    finiteTransfer.peakProperAccelerationG
+  );
+  const transferSummary = createTransferSummary(
+    request,
+    finiteTransfer
   );
 
   return {
@@ -158,6 +163,7 @@ export function buildIssTransferRoute(
     },
     launchProfileSearchSummary: null,
     launchSummary: null,
+    transferSummary,
     planningFailure: null,
     alternativeLaunchTrajectories: [],
     generatedAtIso: new Date().toISOString()
@@ -205,7 +211,7 @@ function createTransferAssumptions(
         ? "The transfer begins from the position and pre-burn velocity produced by the preceding J2-perturbed parking-orbit coast."
         : "The standalone transfer begins at an analytically selected circular-orbit departure point.",
       consequence:
-        "The transfer burn remains impulsive; spacecraft propulsion, propellant, finite engine duration, and navigation dispersions are not modeled."
+        "The launched payload mass becomes the transfer-vehicle wet mass; deployment dynamics and navigation dispersions are not modeled."
     },
     {
       id: "transfer-boundary-solution",
@@ -216,51 +222,52 @@ function createTransferAssumptions(
         ? "A three-dimensional Lambert solve connects the propagated parking-orbit departure position to the SGP4 ISS arrival position without a position teleport."
         : "The departure point is constructed so the half-Hohmann arc reaches the SGP4-propagated ISS position at arrival.",
       consequence:
-        "This is an educational intercept solution, not an operational rendezvous plan."
+        "The impulsive solution seeds a finite-burn boundary refinement; this remains an educational intercept, not an operational rendezvous plan."
     },
     {
-      id: "two-body-transfer",
-      title: "Two-body impulsive transfer",
+      id: "finite-burn-transfer",
+      title: "Finite spacecraft burns and two-body coast",
       detail:
-        "The transfer arc uses central Earth gravity and instantaneous departure and insertion burns.",
+        "Constant-inertial-direction departure and velocity-matching burns are integrated with changing mass, thrust, specific impulse, and an acceleration cap. A new Lambert coast connects their propagated endpoints.",
       consequence:
-        "Atmospheric drag, J2, finite thrust, navigation errors, collision avoidance, and perturbations are omitted."
+        "Burn steering is simplified, while atmospheric drag, J2 during transfer, navigation errors, collision avoidance, and higher perturbations are omitted."
     },
     {
       id: "no-docking",
       title: "Orbit insertion is not docking",
       detail:
-        "The second burn matches the propagated ISS velocity at the modeled intercept point.",
+        "The second finite burn ends at the propagated ISS position and velocity at the modeled intercept time.",
       consequence:
         "Proximity operations, safety corridors, docking geometry, and crewed-flight rules are not modeled."
     },
     {
-      id: "undefined-transfer-vehicle",
-      title: "Transfer vehicle and propulsion are undefined",
-      detail: continuousDepartureState
-        ? "At Lambert departure, the model hands off from the known ascent-stack state to an unspecified transfer vehicle; payload deployment or stage separation is not simulated."
-        : "The standalone transfer does not define a vehicle mass or propulsion system.",
+      id: "generic-transfer-vehicle",
+      title: "Generic editable transfer vehicle",
+      detail:
+        "The payload/spacecraft wet mass, onboard propellant, thrust, specific impulse, acceleration cap, and integration step define a generic orbital stage.",
       consequence:
-        "Transfer mass and propellant remain unknown, and impulsive delta-v is a kinematic requirement rather than a demonstrated vehicle capability."
+        "These parameters demonstrate feasibility and tradeoffs but do not represent a named certified spacecraft."
     }
   ];
 }
 
-function sampleLambertTransfer(
-  rendezvous: ParkingRendezvousSolution
+function sampleFiniteTransfer(
+  finiteTransfer: FiniteBurnTransferSolution
 ): TrajectoryPoint[] {
-  return Array.from({ length: TRANSFER_SAMPLE_COUNT }, (_, index) => {
+  const burnDurationSeconds =
+    finiteTransfer.departureBurn.durationSeconds;
+  const coast = Array.from({ length: TRANSFER_SAMPLE_COUNT }, (_, index) => {
     const elapsedSeconds =
-      rendezvous.transferDurationSeconds * index /
+      finiteTransfer.coastDurationSeconds * index /
       (TRANSFER_SAMPLE_COUNT - 1);
     const propagated = index === TRANSFER_SAMPLE_COUNT - 1
       ? {
-          positionMeters: rendezvous.targetArrivalState.positionMeters,
-          velocityMetersPerSecond: rendezvous.lambert.arrivalVelocityMetersPerSecond
+          positionMeters: finiteTransfer.arrivalBurn.startState.positionMeters,
+          velocityMetersPerSecond: finiteTransfer.lambert.arrivalVelocityMetersPerSecond
         }
       : propagateTwoBodyUniversal(
-          rendezvous.departureState.positionMeters,
-          rendezvous.lambert.departureVelocityMetersPerSecond,
+          finiteTransfer.departureBurn.endState.positionMeters,
+          finiteTransfer.lambert.departureVelocityMetersPerSecond,
           elapsedSeconds,
           EARTH_GRAVITATIONAL_PARAMETER_M3_PER_S2
         );
@@ -268,23 +275,29 @@ function sampleLambertTransfer(
     return {
       label:
         index === 0
-          ? "Lambert departure burn"
+          ? "Finite departure burn cutoff"
           : index === TRANSFER_SAMPLE_COUNT - 1
-            ? "ISS intercept"
+            ? "ISS velocity-matching burn start"
             : "Two-body Lambert transfer",
-      elapsedSeconds,
-      timestampIso: new Date(
-        rendezvous.transferDeparture.getTime() + elapsedSeconds * 1_000
-      ).toISOString(),
-      referenceFrame: rendezvous.departureState.referenceFrame,
+      elapsedSeconds: burnDurationSeconds + elapsedSeconds,
+      timestampIso: index === TRANSFER_SAMPLE_COUNT - 1
+        ? finiteTransfer.arrivalBurn.startState.timestampIso
+        : new Date(
+            new Date(finiteTransfer.departureBurn.endState.timestampIso).getTime() +
+              elapsedSeconds * 1_000
+          ).toISOString(),
+      referenceFrame: finiteTransfer.departureBurn.endState.referenceFrame,
       positionMeters: propagated.positionMeters,
       velocityMetersPerSecond: propagated.velocityMetersPerSecond,
-      // The payload spacecraft and its propulsion model are not yet defined.
-      // Do not imply that the Falcon 9 upper-stage mass persists through rendezvous.
-      massKilograms: null,
+      massKilograms: finiteTransfer.departureBurn.finalMassKilograms,
       properAccelerationMetersPerSecondSquared: null
     };
   });
+
+  return [
+    ...finiteTransfer.departureBurn.trajectory,
+    ...coast.slice(1)
+  ];
 }
 
 function formatAltitudeKilometers(parkingRadiusMeters: number): string {
@@ -361,6 +374,68 @@ function sampleCoplanarTransfer(
   });
 }
 
+function createCoplanarRendezvous(
+  omm: IssOmmRecord,
+  departure: Date,
+  parkingRadiusMeters: number
+): ParkingRendezvousSolution {
+  const timing = solveIdealIssTransferTiming(
+    omm,
+    departure,
+    parkingRadiusMeters
+  );
+  const trajectory = sampleCoplanarTransfer(
+    departure,
+    parkingRadiusMeters,
+    timing.targetArrivalState,
+    timing.transferDurationSeconds
+  );
+  const transferStart = trajectory[0];
+  const transferEnd = trajectory[trajectory.length - 1];
+  const departureState: StateVector = {
+    timestampIso: transferStart.timestampIso,
+    referenceFrame: transferStart.referenceFrame,
+    positionMeters: transferStart.positionMeters,
+    velocityMetersPerSecond: scale(
+      normalize(transferStart.velocityMetersPerSecond),
+      circularOrbitSpeed(EARTH_CENTRAL_BODY, parkingRadiusMeters)
+    ),
+    massKilograms: null,
+    properAccelerationMetersPerSecondSquared: null
+  };
+  const departureDeltaVMetersPerSecond = distance(
+    departureState.velocityMetersPerSecond,
+    transferStart.velocityMetersPerSecond
+  );
+  const arrivalDeltaVMetersPerSecond = distance(
+    transferEnd.velocityMetersPerSecond,
+    timing.targetArrivalState.velocityMetersPerSecond
+  );
+
+  return {
+    waitSeconds: 0,
+    transferDurationSeconds: timing.transferDurationSeconds,
+    transferDeparture: departure,
+    departureState,
+    targetArrivalState: timing.targetArrivalState,
+    lambert: {
+      departureVelocityMetersPerSecond: transferStart.velocityMetersPerSecond,
+      arrivalVelocityMetersPerSecond: transferEnd.velocityMetersPerSecond,
+      transferAngleRadians: Math.PI
+    },
+    departureDeltaVMetersPerSecond,
+    arrivalDeltaVMetersPerSecond,
+    totalDeltaVMetersPerSecond:
+      departureDeltaVMetersPerSecond + arrivalDeltaVMetersPerSecond,
+    transferPeriapsisAltitudeMeters:
+      Math.min(
+        parkingRadiusMeters,
+        magnitude(timing.targetArrivalState.positionMeters)
+      ) - EARTH_RADIUS_METERS,
+    parkingSemiMajorAxisMeters: parkingRadiusMeters
+  };
+}
+
 function combineBasis(
   xAxis: Vector3Meters,
   xValue: number,
@@ -385,18 +460,58 @@ function getHohmannHalfPeriod(startRadius: number, endRadius: number): number {
 function createMetrics(
   durationSeconds: number,
   distanceMeters: number,
-  impulsiveManeuversMetersPerSecond: number
+  finiteBurnDeliveredMetersPerSecond: number,
+  spacecraftPropellantKilograms: number,
+  peakProperAccelerationG: number
 ): RouteMetrics {
   return {
     durationSeconds,
     distanceMeters,
     ascentDeliveredMetersPerSecond: 0,
-    impulsiveManeuversMetersPerSecond,
-    totalModeledMetersPerSecond: impulsiveManeuversMetersPerSecond,
-    deltaVMetersPerSecond: impulsiveManeuversMetersPerSecond,
+    impulsiveManeuversMetersPerSecond: 0,
+    finiteBurnDeliveredMetersPerSecond,
+    totalModeledMetersPerSecond: finiteBurnDeliveredMetersPerSecond,
+    deltaVMetersPerSecond: finiteBurnDeliveredMetersPerSecond,
     ascentPropellantKilograms: 0,
-    propellantKilograms: null,
-    peakProperAccelerationG: null
+    spacecraftPropellantKilograms,
+    propellantKilograms: spacecraftPropellantKilograms,
+    peakProperAccelerationG
+  };
+}
+
+function createTransferSummary(
+  request: RouteRequest,
+  finiteTransfer: FiniteBurnTransferSolution
+): TransferSimulationSummary {
+  const initialMassKilograms =
+    request.launchParameters.payloadMassKilograms;
+  const propellantCapacityKilograms =
+    request.transferVehicleParameters.propellantMassKilograms;
+  const dryMassKilograms =
+    initialMassKilograms - propellantCapacityKilograms;
+  const propellantConsumedKilograms =
+    finiteTransfer.totalPropellantKilograms;
+
+  return {
+    vehicleName: "Generic editable orbital transfer vehicle",
+    initialMassKilograms,
+    dryMassKilograms,
+    finalMassKilograms:
+      finiteTransfer.arrivalBurn.finalMassKilograms,
+    propellantCapacityKilograms,
+    propellantConsumedKilograms,
+    propellantRemainingKilograms:
+      propellantCapacityKilograms - propellantConsumedKilograms,
+    departureBurnDurationSeconds:
+      finiteTransfer.departureBurn.durationSeconds,
+    arrivalBurnDurationSeconds:
+      finiteTransfer.arrivalBurn.durationSeconds,
+    peakProperAccelerationG:
+      finiteTransfer.peakProperAccelerationG,
+    accelerationLimitG:
+      request.transferVehicleParameters.maximumProperAccelerationG,
+    boundaryVelocityErrorMetersPerSecond:
+      finiteTransfer.boundaryVelocityErrorMetersPerSecond
   };
 }
 

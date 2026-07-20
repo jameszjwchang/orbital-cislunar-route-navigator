@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_FALCON_9_PARAMETERS } from "./launchVehicles";
+import { DEFAULT_TRANSFER_VEHICLE_PARAMETERS } from "./transferVehicles";
 import { getMockRoute } from "./mockRoute";
 import {
   getDefaultTargetForRouteType,
@@ -39,14 +40,17 @@ describe("mission architecture targets", () => {
       departureTimeIso: "2026-07-19T00:00:00.000Z",
       autoSelectLaunchWindow: false,
       rendezvousProfileMode: "balanced",
-      launchParameters: DEFAULT_FALCON_9_PARAMETERS
+      launchParameters: DEFAULT_FALCON_9_PARAMETERS,
+      transferVehicleParameters: DEFAULT_TRANSFER_VEHICLE_PARAMETERS
     });
 
     expect(route.metrics.ascentDeliveredMetersPerSecond).toBeNull();
     expect(route.metrics.impulsiveManeuversMetersPerSecond).toBeNull();
+    expect(route.metrics.finiteBurnDeliveredMetersPerSecond).toBeNull();
     expect(route.metrics.totalModeledMetersPerSecond).toBeNull();
     expect(route.metrics.deltaVMetersPerSecond).toBeNull();
     expect(route.metrics.ascentPropellantKilograms).toBeNull();
+    expect(route.metrics.spacecraftPropellantKilograms).toBeNull();
     expect(route.metrics.propellantKilograms).toBeNull();
     expect(route.planningFailure).toBeNull();
   });

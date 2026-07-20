@@ -1,6 +1,7 @@
 ---
 import { SPACEPORTS } from "@/lib/orbital/spaceports";
 import { DEFAULT_FALCON_9_PARAMETERS as f9 } from "@/lib/orbital/launchVehicles";
+import { DEFAULT_TRANSFER_VEHICLE_PARAMETERS as transferVehicle } from "@/lib/orbital/transferVehicles";
 import { getTargetOptionsForRouteType } from "@/lib/orbital/routePlanner";
 
 const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
@@ -100,12 +101,21 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
 
     <div class="parameter-grid">
       <label class="field-group" for="payload-mass">
-        <span>Cargo mass (kg)</span>
+        <span>Payload / spacecraft wet mass (kg)</span>
         <input id="payload-mass" type="number" min="1" step="any" value={f9.payloadMassKilograms} />
       </label>
       <label class="field-group" for="parking-altitude">
         <span>Parking altitude (km)</span>
         <input id="parking-altitude" type="number" min="185" max="1000" step="any" value={f9.targetParkingAltitudeMeters / 1000} />
+      </label>
+      <label class="field-group" for="ascent-load-profile">
+        <span>Ascent load preset</span>
+        <select id="ascent-load-profile">
+          <option value="standard" selected>Standard model — 4.0 g cap</option>
+          <option value="reduced-load">Reduced load — 3.5 g cap</option>
+          <option value="custom">Custom cap</option>
+        </select>
+        <small class="field-hint">Educational throttle presets, not operational Falcon 9 profiles.</small>
       </label>
     </div>
 
@@ -113,7 +123,7 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
 
     <details class="advanced-parameters">
       <summary>Vehicle and physics parameters</summary>
-      <p>Public SpaceX values are marked published. Mass and vacuum values marked estimated remain editable.</p>
+      <p>Public SpaceX values are marked published. Launch estimates and the generic orbital transfer vehicle remain editable.</p>
       <div class="parameter-grid">
         <label class="field-group" for="stage1-propellant">
           <span>Stage 1 propellant (kg, estimated)</span>
@@ -144,8 +154,9 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
           <input id="drag-coefficient" type="number" min="0.01" step="any" value={f9.dragCoefficient} />
         </label>
         <label class="field-group" for="max-acceleration">
-          <span>Acceleration limit (g)</span>
+          <span>Payload acceleration cap (g)</span>
           <input id="max-acceleration" type="number" min="1" step="any" value={f9.maximumProperAccelerationG} />
+          <small class="field-hint">The idealized controller tries to hold this cap; matching it is expected.</small>
         </label>
         <label class="field-group" for="max-dynamic-pressure">
           <span>Max-Q target (kPa)</span>
@@ -170,6 +181,26 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
         <label class="field-group" for="stage2-isp">
           <span>Stage 2 vacuum Isp (s, estimated)</span>
           <input id="stage2-isp" type="number" min="1" step="any" value={f9.stage2.specificImpulseVacuumSeconds} />
+        </label>
+        <label class="field-group" for="transfer-propellant">
+          <span>Orbital propellant (kg, generic)</span>
+          <input id="transfer-propellant" type="number" min="1" step="any" value={transferVehicle.propellantMassKilograms} />
+        </label>
+        <label class="field-group" for="transfer-thrust">
+          <span>Orbital engine thrust (kN, generic)</span>
+          <input id="transfer-thrust" type="number" min="0.001" step="any" value={transferVehicle.thrustNewtons / 1_000} />
+        </label>
+        <label class="field-group" for="transfer-isp">
+          <span>Orbital engine Isp (s, generic)</span>
+          <input id="transfer-isp" type="number" min="1" step="any" value={transferVehicle.specificImpulseSeconds} />
+        </label>
+        <label class="field-group" for="transfer-max-acceleration">
+          <span>Transfer acceleration cap (g)</span>
+          <input id="transfer-max-acceleration" type="number" min="0.001" step="any" value={transferVehicle.maximumProperAccelerationG} />
+        </label>
+        <label class="field-group" for="transfer-integration-step">
+          <span>Transfer integrator step (s)</span>
+          <input id="transfer-integration-step" type="number" min="0.05" max="1" step="any" value={transferVehicle.integrationTimeStepSeconds} />
         </label>
       </div>
     </details>
@@ -259,8 +290,16 @@ const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
       <strong id="propellant-use">--</strong>
     </div>
     <div class="result-metric" data-route-metric="launch">
-      <span>Peak acceleration / peak Q / atmospheric Mach</span>
+      <span>Peak ascent load / cap activity / peak Q / atmospheric Mach</span>
       <strong id="ascent-environment">--</strong>
+    </div>
+    <div class="result-metric" data-route-metric="transfer">
+      <span>Transfer wet mass / propellant used / remaining</span>
+      <strong id="transfer-propellant-use">--</strong>
+    </div>
+    <div class="result-metric" data-route-metric="transfer">
+      <span>Finite departure burn / matching burn / peak transfer load</span>
+      <strong id="transfer-burns">--</strong>
     </div>
     <div class="result-metric">
       <span id="delta-v-label">Modeled delta-v</span>

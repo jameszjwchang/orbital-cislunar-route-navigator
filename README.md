@@ -46,7 +46,9 @@ preliminary route. It will not be launch guidance or a docking-quality trajector
   altitude-dependent thrust and specific impulse,
   propellant depletion, staging, fairing separation, an acceleration limit, a
   best-effort Max-Q throttle target with explicit exceedance reporting, an
-  upper-stage coast, restart, and circularization.
+  upper-stage coast, restart, and circularization. The UI offers a 4.0 g
+  standard-model preset, a 3.5 g reduced-load preset, and a custom payload-load
+  cap. These are idealized throttle commands, not operational Falcon 9 profiles.
 - A pad-level thrust-to-weight preflight check rejects configurations that cannot
   lift off. Any failed ascent now terminates the route: no ISS transfer or
   alternative orbital paths are generated for an infeasible vehicle.
@@ -56,14 +58,15 @@ preliminary route. It will not be launch guidance or a docking-quality trajector
   as certified SpaceX data.
 - The ascent reports propellant use, remaining propellant, burn/staging times,
   insertion altitude and speed, osculating perigee/apogee/inclination, peak proper
-  acceleration, commanded-plane alignment error, peak dynamic pressure, peak Mach
-  within the modeled atmosphere, and approximate gravity/drag losses.
+  acceleration with its time and powered-flight phase, time spent commanding the
+  acceleration cap, commanded-plane alignment error, peak dynamic pressure, peak
+  Mach within the modeled atmosphere, and approximate gravity/drag losses.
 - After insertion, the achieved Cartesian state is propagated with central gravity
   and Earth J2. A bounded joint search over parking-coast duration and transfer
   time evaluates candidates whose two-body transfer periapsis stays at least 180
   km above the equatorial reference radius. Fastest minimizes rendezvous time
   within 300 m/s of the sampled fuel minimum; minimum fuel selects the smallest
-  two-burn delta-v; balanced values elapsed time at 12 m/s per hour and stays
+  two-impulse Lambert-seed delta-v; balanced values elapsed time at 12 m/s per hour and stays
   within 150 m/s of the fuel minimum. These are trajectory-screening constraints,
   not collision or rendezvous safety, and coast duration and distance remain a
   separate mission leg.
@@ -72,16 +75,24 @@ preliminary route. It will not be launch guidance or a docking-quality trajector
   candidates, and mode changes reuse the top-three rankings from the shared
   search instead of rerunning every launch opportunity.
 - The parking-orbit-to-ISS leg is a three-dimensional universal-variable Lambert
-  solution. It starts at the propagated coast endpoint and reaches the SGP4 ISS
-  position without the former position/plane discontinuity. Hohmann calculations
-  remain available in the kernel as transparent analytical benchmarks.
+  solution refined around two finite spacecraft burns. The departure burn is
+  integrated forward from the propagated parking state, the velocity-matching
+  burn is integrated backward from the exact SGP4 ISS rendezvous state, and a
+  shorter Lambert coast is solved between their endpoints. This preserves
+  continuous position, velocity, time, and mass across every modeled leg.
+- A generic editable orbital-transfer vehicle uses the payload as wet mass and
+  models onboard propellant, thrust, specific impulse, an acceleration cap, and
+  a finite-burn integration step. Candidate screening rejects Lambert seeds that
+  exceed the vehicle's ideal propellant-limited delta-v capacity. The shared
+  ranking still uses the inexpensive impulsive Lambert seed delta-v as its proxy;
+  only the selected route receives the full finite-burn boundary refinement.
 - The displayed segment time is the sum of numerical ascent, parking-orbit
   phasing, and Lambert transfer. It is not launch-to-docking mission elapsed time;
   proximity operations and docking duration are excluded.
-- Delta-v is separated into integrated ascent thrust delivery and post-insertion
-  impulsive requirements. Ascent propellant is reported separately; route-total
-  propellant remains unknown because a payload-spacecraft propulsion and mass
-  model has not been defined.
+- Delta-v is separated into integrated ascent thrust delivery, finite
+  post-insertion burn delivery, and any remaining impulsive requirements.
+  Launch-vehicle and spacecraft propellant are reported separately and combined
+  in the route total.
 - The Earth-to-Moon route remains a clearly labeled visual mock.
 - Automated numerical tests cover physics-kernel benchmarks, standard-atmosphere
   values, ISS plane crossings, staged ascent, convergence, J2 propagation,
@@ -128,7 +139,7 @@ focused version of the earlier "Days 1-2" work.
 | Replace the mock low-Earth-orbit arc with a calculated and sampled Earth-orbit transfer | Completed July 13, 2026 |
 | Add current ISS orbital data in OMM form and propagate its displayed position with SGP4 | Completed July 13, 2026 |
 | Generate a simplified route from a selected launch site to a parking orbit and then toward the ISS target orbit, including feasibility warnings | Completed July 14, 2026 |
-| Display per-leg and total delta-v, travel time, distance, propellant use, and finite-burn maximum G | Updated July 19, 2026 |
+| Display per-leg and total delta-v, travel time, distance, propellant use, and finite-ascent maximum G with acceleration-cap context | Updated July 19, 2026 |
 | Validate representative results against known analytical values and independent reference cases; fix numerical and visualization issues | In progress; kernel/Lambert benchmarks completed July 19, 2026 |
 | Polish the UI and documentation and tag the educational ISS-route MVP | July 31, 2026 |
 

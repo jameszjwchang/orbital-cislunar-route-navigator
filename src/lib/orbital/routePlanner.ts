@@ -2,6 +2,11 @@ import { buildIssGroundLaunchRoute } from "./issLaunchRoute";
 import { loadIssOmm } from "./issEphemeris";
 import { DEFAULT_FALCON_9_PARAMETERS, normalizeLaunchParameters, validateLaunchParameters } from "./launchVehicles";
 import {
+  DEFAULT_TRANSFER_VEHICLE_PARAMETERS,
+  normalizeTransferVehicleParameters,
+  validateTransferVehicleParameters
+} from "./transferVehicles";
+import {
   getDefaultTargetForRouteType,
   getMockRoute,
   getTargetOptionsForRouteType,
@@ -32,7 +37,8 @@ export const DEFAULT_ROUTE_REQUEST: RouteRequest = {
   departureTimeIso: new Date().toISOString(),
   autoSelectLaunchWindow: true,
   rendezvousProfileMode: "balanced",
-  launchParameters: DEFAULT_FALCON_9_PARAMETERS
+  launchParameters: DEFAULT_FALCON_9_PARAMETERS,
+  transferVehicleParameters: DEFAULT_TRANSFER_VEHICLE_PARAMETERS
 };
 
 export async function getRoute(request: Partial<RouteRequest> = {}): Promise<RouteResult> {
@@ -51,11 +57,18 @@ export async function getRoute(request: Partial<RouteRequest> = {}): Promise<Rou
     rendezvousProfileMode: isRendezvousProfileMode(request.rendezvousProfileMode)
       ? request.rendezvousProfileMode
       : DEFAULT_ROUTE_REQUEST.rendezvousProfileMode,
-    launchParameters: normalizeLaunchParameters(request.launchParameters)
+    launchParameters: normalizeLaunchParameters(request.launchParameters),
+    transferVehicleParameters: normalizeTransferVehicleParameters(
+      request.transferVehicleParameters
+    )
   };
 
   if (routeType === "earth-to-orbit" && targetId === "iss") {
     validateLaunchParameters(completeRequest.launchParameters);
+    validateTransferVehicleParameters(
+      completeRequest.transferVehicleParameters,
+      completeRequest.launchParameters.payloadMassKilograms
+    );
     return buildIssGroundLaunchRoute(await loadIssOmm(), completeRequest);
   }
 

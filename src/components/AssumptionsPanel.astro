@@ -30,12 +30,12 @@ const assumptions: Assumption[] = [
   {
     title: "Continuous Lambert transfer",
     detail:
-      "The orange path starts at the propagated parking-orbit endpoint and uses a three-dimensional Lambert solution to meet the SGP4 ISS position. Burns remain impulsive and spacecraft propulsion is not modeled."
+      "The orange path starts with a numerically integrated finite departure burn, follows a retargeted three-dimensional Lambert coast, and ends with a finite velocity-matching burn at the SGP4 ISS state. The editable propulsion model uses the launched payload as spacecraft wet mass."
   },
   {
     title: "Not an operational rendezvous",
     detail:
-      "The ascent is educational, not SpaceX flight software. Max-Q is a best-effort throttle target and any exceedance is reported. The route omits winds and weather, attitude dynamics, structural flex, engine transients, range safety, detailed aerodynamics, spacecraft propulsion, navigation uncertainty, collision avoidance, close-range proximity operations, and docking."
+      "The ascent is educational, not SpaceX flight software. Max-Q and the selected payload-acceleration cap use idealized throttle commands, and any exceedance caused by modeled minimum throttle is reported. The standard and reduced-load choices are model presets, not operational Falcon 9 profiles. Transfer-burn steering uses constant inertial directions rather than operational guidance. The route omits winds and weather, attitude dynamics, structural flex, engine transients, range safety, detailed aerodynamics, navigation uncertainty, collision avoidance, close-range proximity operations, and docking."
   },
   {
     title: "Moon route is still a mock",

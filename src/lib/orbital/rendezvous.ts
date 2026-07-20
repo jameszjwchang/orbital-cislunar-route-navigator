@@ -67,6 +67,10 @@ export interface ParkingRendezvousProfileSearch {
   evaluatedPointCount: number;
 }
 
+export interface RendezvousSearchConstraints {
+  maximumTotalDeltaVMetersPerSecond?: number;
+}
+
 export class RendezvousCandidateNotFoundError extends Error {
   constructor(message =
     "No parking-orbit rendezvous candidate satisfied the transfer-periapsis constraint.") {
@@ -84,9 +88,14 @@ export class RendezvousCandidateNotFoundError extends Error {
 export function solveParkingOrbitRendezvous(
   omm: IssOmmRecord,
   insertionState: StateVector,
-  mode: RendezvousProfileMode = "minimum-fuel"
+  mode: RendezvousProfileMode = "minimum-fuel",
+  constraints: RendezvousSearchConstraints = {}
 ): ParkingRendezvousSolution {
-  return solveParkingOrbitRendezvousProfiles(omm, insertionState).solutions[mode];
+  return solveParkingOrbitRendezvousProfiles(
+    omm,
+    insertionState,
+    constraints
+  ).solutions[mode];
 }
 
 /**
@@ -97,7 +106,8 @@ export function solveParkingOrbitRendezvous(
  */
 export function solveParkingOrbitRendezvousProfiles(
   omm: IssOmmRecord,
-  insertionState: StateVector
+  insertionState: StateVector,
+  constraints: RendezvousSearchConstraints = {}
 ): ParkingRendezvousProfileSearch {
   assertTemeState(insertionState, "Insertion state");
   const insertionTime = parseTimestamp(insertionState.timestampIso);
@@ -179,7 +189,10 @@ export function solveParkingOrbitRendezvousProfiles(
     }
   }
 
-  const coarseCandidates = getAdmissibleCandidates(sampledCandidates);
+  const coarseCandidates = getAdmissibleCandidates(
+    sampledCandidates,
+    constraints
+  );
 
   if (coarseCandidates.length === 0) {
     throw new RendezvousCandidateNotFoundError();
@@ -206,7 +219,7 @@ export function solveParkingOrbitRendezvousProfiles(
     "balanced"
   ] as const satisfies readonly RendezvousProfileMode[]) {
     const seed = selectBestCandidate(
-      getAdmissibleCandidates(sampledCandidates),
+      getAdmissibleCandidates(sampledCandidates, constraints),
       profileMode,
       minimumFuelDeltaVMetersPerSecond
     ) ?? minimumFuelCandidate;
@@ -223,7 +236,10 @@ export function solveParkingOrbitRendezvousProfiles(
     );
   }
 
-  const finalCandidates = getAdmissibleCandidates(sampledCandidates);
+  const finalCandidates = getAdmissibleCandidates(
+    sampledCandidates,
+    constraints
+  );
   const solutions = {} as Record<
     RendezvousProfileMode,
     ParkingRendezvousSolution
@@ -385,10 +401,17 @@ function getCandidateKey(
 }
 
 function getAdmissibleCandidates(
-  sampledCandidates: Map<string, RendezvousCandidate | null>
+  sampledCandidates: Map<string, RendezvousCandidate | null>,
+  constraints: RendezvousSearchConstraints
 ): RendezvousCandidate[] {
   return [...sampledCandidates.values()].filter(
-    (candidate): candidate is RendezvousCandidate => candidate !== null
+    (candidate): candidate is RendezvousCandidate =>
+      candidate !== null &&
+      (
+        constraints.maximumTotalDeltaVMetersPerSecond === undefined ||
+        candidate.totalDeltaVMetersPerSecond <=
+          constraints.maximumTotalDeltaVMetersPerSecond
+      )
   );
 }
 

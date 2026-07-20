@@ -45,6 +45,7 @@ import {
 } from "@/lib/orbital/constants";
 import { SPACEPORTS, getSpaceportById } from "@/lib/orbital/spaceports";
 import { DEFAULT_FALCON_9_PARAMETERS } from "@/lib/orbital/launchVehicles";
+import { DEFAULT_TRANSFER_VEHICLE_PARAMETERS } from "@/lib/orbital/transferVehicles";
 import { loadIssOmm, sampleIssOrbit } from "@/lib/orbital/issEphemeris";
 import {
   clampZoomCenterDistance,
@@ -75,6 +76,7 @@ import type {
   StateVector,
   TargetId,
   TrajectoryPoint,
+  TransferVehicleParameters,
   Vector3Meters
 } from "@/lib/orbital/types";
 
@@ -96,6 +98,7 @@ const ISS_TRACKED_CENTER_TOLERANCE_METERS = 250;
 const EARTH_FOCUS_LONGITUDE_DEG = -60;
 const EARTH_FOCUS_LATITUDE_DEG = 18;
 const EARTH_FOCUS_ALTITUDE_METERS = 24_000_000;
+const REDUCED_LOAD_ACCELERATION_CAP_G = 3.5;
 
 // Manual Earth zoom tuning: adjust these altitude limits to change Earth-focused zoom range.
 // const EARTH_FOCUS_MIN_ALTITUDE_METERS = 1_250_000;
@@ -959,6 +962,10 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
   ) as HTMLInputElement | null;
   const launchTime = document.getElementById("launch-time") as HTMLInputElement | null;
   const profileModeSelector = document.getElementById("rendezvous-profile-mode");
+  const ascentLoadProfile = getSelect("ascent-load-profile");
+  const maximumAccelerationInput = document.getElementById(
+    "max-acceleration"
+  ) as HTMLInputElement | null;
 
   if (launchTime) {
     launchTime.disabled = autoLaunchWindow?.checked ?? false;
@@ -967,6 +974,21 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
   if (routeTypeSelect && targetSelect) {
     updateTargetOptions(routeTypeSelect.value, targetSelect);
   }
+
+  ascentLoadProfile?.addEventListener("change", () => {
+    if (!maximumAccelerationInput) return;
+    if (ascentLoadProfile.value === "standard") {
+      maximumAccelerationInput.value =
+        DEFAULT_FALCON_9_PARAMETERS.maximumProperAccelerationG.toString();
+    } else if (ascentLoadProfile.value === "reduced-load") {
+      maximumAccelerationInput.value =
+        REDUCED_LOAD_ACCELERATION_CAP_G.toString();
+    }
+  });
+
+  maximumAccelerationInput?.addEventListener("input", () => {
+    if (ascentLoadProfile) ascentLoadProfile.value = "custom";
+  });
 
   routeForm?.addEventListener("input", (event) => {
     const input = event.target as HTMLInputElement;
@@ -1156,12 +1178,17 @@ function getConfiguredRoute(
     departureTimeIso: overrides.departureTimeIso ?? readLaunchTime(),
     autoSelectLaunchWindow: overrides.autoSelectLaunchWindow ?? readAutoLaunchWindow(),
     rendezvousProfileMode: readRendezvousProfileMode(),
-    launchParameters: readLaunchParameters()
+    launchParameters: readLaunchParameters(),
+    transferVehicleParameters: readTransferVehicleParameters()
   });
 }
 
 function invalidateLaunchPlan(viewer: Viewer): void {
   launchProfileRankings = null;
+  const profileModeSelector = document.getElementById(
+    "rendezvous-profile-mode"
+  );
+  if (profileModeSelector) profileModeSelector.hidden = true;
   clearSelectedLaunch(viewer);
   hideLaunchWindows();
 }
@@ -1231,7 +1258,20 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
         index,
         leg.name,
         `${leg.model.name}. ${leg.assumptions.map((item) => item.consequence).join(" ")}`,
-        positions
+        positions,
+        false
+      );
+      return;
+    }
+
+    if (route.routeType === "earth-to-orbit" && leg.type === "orbit-insertion") {
+      drawTransferCoast(
+        viewer,
+        index,
+        leg.name,
+        `${leg.model.name}. ${leg.assumptions.map((item) => item.consequence).join(" ")}`,
+        positions,
+        true
       );
       return;
     }
@@ -1343,7 +1383,8 @@ function drawTransferCoast(
   legIndex: number,
   legName: string,
   description: string,
-  positions: Cartesian3[]
+  positions: Cartesian3[],
+  markRendezvousAtEnd: boolean
 ): void {
   viewer.entities.add({
     id: `${ROUTE_ENTITY_PREFIX}${legIndex}-transfer-coast`,
@@ -1366,7 +1407,7 @@ function drawTransferCoast(
     color: TRANSFER_COAST_COLOR
   });
 
-  const rendezvousPosition = positions.at(-1);
+  const rendezvousPosition = markRendezvousAtEnd ? positions.at(-1) : null;
   if (rendezvousPosition) {
     addRendezvousMarker(viewer, rendezvousPosition);
   }
@@ -1377,7 +1418,7 @@ function addRendezvousMarker(viewer: Viewer, position: Cartesian3): void {
     id: `${ROUTE_ENTITY_PREFIX}iss-rendezvous-marker`,
     name: "Modeled ISS intercept point",
     description:
-      "Mathematical position-and-velocity match at the end of the Lambert transfer. A real rendezvous would target a safe stand-off point before proximity operations and docking.",
+      "Mathematical position-and-velocity match at the end of the finite velocity-matching burn. A real rendezvous would target a safe stand-off point before proximity operations and docking.",
     position,
     point: {
       color: ISS_RENDEZVOUS_MARKER_COLOR,
@@ -1488,19 +1529,21 @@ function addDirectionalChevrons(
 }
 
 function drawIssRendezvousTrajectory(viewer: Viewer, route: RouteResult): void {
-  const transferEnd = route.legs
-    .find((leg) => leg.type === "transfer")
-    ?.trajectory.at(-1);
-  if (!transferEnd || route.targetTrajectory.length < 2) {
+  const rendezvousEnd = route.legs
+    .find((leg) => leg.type === "orbit-insertion")
+    ?.trajectory.at(-1) ?? route.legs
+      .find((leg) => leg.type === "transfer")
+      ?.trajectory.at(-1);
+  if (!rendezvousEnd || route.targetTrajectory.length < 2) {
     return;
   }
 
-  const rendezvousTimeMs = Date.parse(transferEnd.timestampIso);
+  const rendezvousTimeMs = Date.parse(rendezvousEnd.timestampIso);
   if (!Number.isFinite(rendezvousTimeMs)) {
     return;
   }
 
-  const rendezvousPosition = statePositionToFixedCartesian(transferEnd);
+  const rendezvousPosition = statePositionToFixedCartesian(rendezvousEnd);
   const beforeRendezvous = route.targetTrajectory
     .filter((state) => Date.parse(state.timestampIso) < rendezvousTimeMs)
     .map(statePositionToFixedCartesian);
@@ -1617,6 +1660,7 @@ function getIssTransferPathOpacity(progress: number, rendezvousProgress: number)
 function updateRouteOutput(route: RouteResult): void {
   const target = route.targetSnapshot;
   const launch = route.launchSummary;
+  const transfer = route.transferSummary;
   const isConceptualMoon = route.routeType === "earth-to-moon";
   const isStandaloneTransfer =
     !isConceptualMoon &&
@@ -1626,6 +1670,7 @@ function updateRouteOutput(route: RouteResult): void {
   const isPlanningFailure = route.planningFailure !== null;
 
   setRouteMetricGroupVisible("launch", launch !== null);
+  setRouteMetricGroupVisible("transfer", transfer !== null);
   setRouteMetricGroupVisible("iss", target !== null);
 
   if (isConceptualMoon) {
@@ -1636,7 +1681,7 @@ function updateRouteOutput(route: RouteResult): void {
   } else if (isStandaloneTransfer) {
     setText("departure-time-label", "Transfer departure time");
     setText("travel-time-label", "Modeled transfer time (not docking)");
-    setText("delta-v-label", "Modeled impulsive transfer delta-v");
+    setText("delta-v-label", "Modeled finite-burn transfer delta-v");
     setText("route-distance-label", "Modeled transfer path length");
   } else if (isFailedLaunch) {
     setText("departure-time-label", "Launch time");
@@ -1653,7 +1698,7 @@ function updateRouteOutput(route: RouteResult): void {
     setText("travel-time-label", "Modeled launch-to-intercept time (not docking)");
     setText(
       "delta-v-label",
-      "Modeled delta-v (ascent delivered + post-insertion impulses)"
+      "Modeled delta-v (ascent delivered + finite transfer burns)"
     );
     setText("route-distance-label", "Modeled route path length");
   }
@@ -1670,11 +1715,11 @@ function updateRouteOutput(route: RouteResult): void {
   setText("target-speed-label", `ISS speed at ${targetEpochDescription}`);
 
   const successfulLaunchStatus =
-    "Parking orbit reached; J2 phasing and continuous Lambert ISS intercept calculated";
+    "Parking orbit reached; J2 phasing and continuous finite-burn ISS intercept calculated";
   const routeStatus = isConceptualMoon
     ? "Conceptual Moon visualization; no flight trajectory or performance solution was calculated"
     : isStandaloneTransfer
-      ? "Standalone analytical parking-orbit-to-ISS transfer calculated; launch ascent is not included"
+      ? "Standalone finite-burn parking-orbit-to-ISS transfer calculated; launch ascent is not included"
       : isPlanningFailure
         ? route.planningFailure?.message ?? "Parking orbit reached, but no admissible ISS intercept was found"
       : launch?.success
@@ -1688,16 +1733,17 @@ function updateRouteOutput(route: RouteResult): void {
   const ascentDuration = route.legs.find((leg) => leg.type === "launch-ascent")?.metrics.durationSeconds;
   const phasingDuration = route.legs.find((leg) => leg.type === "parking-orbit-coast")?.metrics.durationSeconds;
   const transferDuration = route.legs.find((leg) => leg.type === "transfer")?.metrics.durationSeconds;
+  const insertionDuration = route.legs.find((leg) => leg.type === "orbit-insertion")?.metrics.durationSeconds;
   setText(
     "estimated-travel-time",
     isConceptualMoon
       ? `${formatDuration(route.metrics.durationSeconds)} (fixed visualization parameter)`
-      : ascentDuration !== undefined && phasingDuration !== undefined && transferDuration !== undefined
+      : ascentDuration !== undefined && phasingDuration !== undefined && transferDuration !== undefined && insertionDuration !== undefined
       ? `${formatDuration(route.metrics.durationSeconds)} (${formatDuration(
           ascentDuration
         )} ascent + ${formatDuration(phasingDuration)} phasing + ${formatDuration(
-          transferDuration
-        )} Lambert transfer)`
+          transferDuration + insertionDuration
+        )} finite-burn transfer)`
       : formatDuration(route.metrics.durationSeconds)
   );
   setText(
@@ -1716,7 +1762,7 @@ function updateRouteOutput(route: RouteResult): void {
   } else if (isStandaloneTransfer) {
     deltaVText = `${route.metrics.totalModeledMetersPerSecond.toFixed(
       1
-    )} m/s impulsive transfer requirement`;
+    )} m/s finite-burn thrust delivered`;
   } else if (isFailedLaunch) {
     deltaVText = `${route.metrics.totalModeledMetersPerSecond.toFixed(
       1
@@ -1729,8 +1775,8 @@ function updateRouteOutput(route: RouteResult): void {
     deltaVText = `${route.metrics.totalModeledMetersPerSecond.toFixed(1)} m/s total (${formatDeltaVContribution(
       route.metrics.ascentDeliveredMetersPerSecond
     )} ascent delivered + ${formatDeltaVContribution(
-      route.metrics.impulsiveManeuversMetersPerSecond
-    )} post-insertion impulses)`;
+      route.metrics.finiteBurnDeliveredMetersPerSecond
+    )} finite transfer burns)`;
   }
   setText(
     "delta-v",
@@ -1773,12 +1819,28 @@ function updateRouteOutput(route: RouteResult): void {
   setText(
     "ascent-environment",
     launch?.liftoffCapable
-      ? `${launch.peakProperAccelerationG.toFixed(2)} g / ${(
+      ? `${formatAccelerationSummary(launch)} / ${(
           launch.peakDynamicPressurePascals / 1_000
         ).toFixed(1)} kPa${launch.dynamicPressureTargetExceeded ? " (throttle target exceeded)" : ""} / Mach ${launch.peakMach.toFixed(1)}`
       : launch
         ? "Not applicable — no liftoff"
         : "Unavailable"
+  );
+  setText(
+    "transfer-propellant-use",
+    transfer
+      ? `${formatMass(transfer.initialMassKilograms)} / ${formatMass(
+          transfer.propellantConsumedKilograms
+        )} / ${formatMass(transfer.propellantRemainingKilograms)}`
+      : "Unavailable"
+  );
+  setText(
+    "transfer-burns",
+    transfer
+      ? `${formatDuration(transfer.departureBurnDurationSeconds)} / ${formatDuration(
+          transfer.arrivalBurnDurationSeconds
+        )} / ${transfer.peakProperAccelerationG.toFixed(3)} g (cap ${transfer.accelerationLimitG.toFixed(3)} g; boundary error ${transfer.boundaryVelocityErrorMetersPerSecond.toFixed(3)} m/s)`
+      : "Unavailable"
   );
   setText(
     "target-altitude",
@@ -1805,12 +1867,12 @@ function updateRouteOutput(route: RouteResult): void {
     isConceptualMoon
       ? "Conceptual visualization only; duration and path geometry are illustrative"
       : isStandaloneTransfer
-        ? "Analytical parking-orbit transfer only; launch ascent, spacecraft propulsion, proximity operations, and docking excluded"
+        ? "Finite-burn parking-orbit transfer only; launch ascent, proximity operations, and docking excluded"
         : isFailedLaunch
           ? "Numerical 3-DOF ascent terminated before the requested parking-orbit bounds; no phasing or ISS transfer generated"
           : isPlanningFailure
             ? "Numerical 3-DOF ascent reached parking orbit; bounded periapsis-screened search found no Lambert intercept"
-          : "Numerical 3-DOF ascent, J2 parking coast, and Lambert intercept; spacecraft propulsion, proximity operations, and docking excluded"
+          : "Numerical 3-DOF ascent, J2 parking coast, finite spacecraft burns, and Lambert coast; proximity operations and docking excluded"
   );
   const launchTimeInput = document.getElementById("launch-time") as HTMLInputElement | null;
   if (launchTimeInput && readAutoLaunchWindow()) {
@@ -2646,6 +2708,32 @@ function readLaunchParameters(): LaunchSimulationParameters {
   };
 }
 
+function readTransferVehicleParameters(): TransferVehicleParameters {
+  const defaults = DEFAULT_TRANSFER_VEHICLE_PARAMETERS;
+
+  return {
+    propellantMassKilograms: readNumberInput(
+      "transfer-propellant",
+      defaults.propellantMassKilograms
+    ),
+    thrustNewtons:
+      readNumberInput("transfer-thrust", defaults.thrustNewtons / 1_000) *
+      1_000,
+    specificImpulseSeconds: readNumberInput(
+      "transfer-isp",
+      defaults.specificImpulseSeconds
+    ),
+    maximumProperAccelerationG: readNumberInput(
+      "transfer-max-acceleration",
+      defaults.maximumProperAccelerationG
+    ),
+    integrationTimeStepSeconds: readNumberInput(
+      "transfer-integration-step",
+      defaults.integrationTimeStepSeconds
+    )
+  };
+}
+
 function readNumberInput(id: string, fallback: number): number {
   const value = Number((document.getElementById(id) as HTMLInputElement | null)?.value);
   return Number.isFinite(value) && value > 0 ? value : fallback;
@@ -2734,7 +2822,7 @@ function renderLaunchWindowButtons(
     const detail = createTextElement(
       "small",
       window.profile
-        ? `${window.profile.rendezvousDeltaVMetersPerSecond.toFixed(1)} m/s rendezvous Δv · ${formatDuration(window.profile.parkingOrbitWaitSeconds)} phasing · profile ${index + 1}`
+        ? `${window.profile.rendezvousDeltaVMetersPerSecond.toFixed(1)} m/s Lambert-seed Δv · ${formatDuration(window.profile.parkingOrbitWaitSeconds)} phasing · profile ${index + 1}`
         : `${window.opportunity.replace("-", " ")} · ${window.planeAlignmentErrorDegrees.toFixed(4)}° plane error · path ${index + 1}`
     );
     detail.style.gridColumn = "1 / -1";
@@ -2833,6 +2921,22 @@ function formatMass(kilograms: number): string {
     : `${kilograms.toFixed(0)} kg`;
 }
 
+function formatAccelerationSummary(
+  launch: NonNullable<RouteResult["launchSummary"]>
+): string {
+  const peakTime = launch.peakProperAccelerationElapsedSeconds === null
+    ? "time unavailable"
+    : `T+${formatDuration(launch.peakProperAccelerationElapsedSeconds)}`;
+  const phase = launch.peakProperAccelerationPhase ?? "phase unavailable";
+  const capActivity = launch.accelerationLimitActiveSeconds > 0.05
+    ? `${launch.accelerationLimitG.toFixed(2)} g cap commanded for ${formatDuration(
+        launch.accelerationLimitActiveSeconds
+      )}${launch.accelerationLimitExceeded ? "; exceeded" : ""}`
+    : `${launch.accelerationLimitG.toFixed(2)} g cap not reached`;
+
+  return `${launch.peakProperAccelerationG.toFixed(2)} g at ${peakTime} (${phase}; ${capActivity})`;
+}
+
 function getSelect(id: string): HTMLSelectElement | null {
   return document.getElementById(id) as HTMLSelectElement | null;
 }
@@ -2846,7 +2950,7 @@ function setText(id: string, value: string): void {
 }
 
 function setRouteMetricGroupVisible(
-  group: "launch" | "iss",
+  group: "launch" | "transfer" | "iss",
   visible: boolean
 ): void {
   document

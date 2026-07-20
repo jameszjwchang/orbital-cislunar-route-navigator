@@ -7,6 +7,7 @@ import {
 } from "./issEphemeris";
 import { buildIssTransferRoute } from "./issTransfer";
 import { DEFAULT_FALCON_9_PARAMETERS } from "./launchVehicles";
+import { DEFAULT_TRANSFER_VEHICLE_PARAMETERS } from "./transferVehicles";
 import type { ParkingRendezvousSolution } from "./rendezvous";
 import type { RouteRequest } from "./types";
 import { distance, magnitude } from "./vectors";
@@ -20,7 +21,8 @@ const transferRequest: RouteRequest = {
   departureTimeIso,
   autoSelectLaunchWindow: false,
   rendezvousProfileMode: "balanced",
-  launchParameters: DEFAULT_FALCON_9_PARAMETERS
+  launchParameters: DEFAULT_FALCON_9_PARAMETERS,
+  transferVehicleParameters: DEFAULT_TRANSFER_VEHICLE_PARAMETERS
 };
 
 describe("ISS SGP4 ephemeris", () => {
@@ -67,7 +69,7 @@ describe("ISS parking-orbit transfer", () => {
     expect(route.legs[0].model.dataEpochIso).toBe("2026-07-13T02:54:40.039Z");
   });
 
-  it("produces plausible analytical transfer metrics", () => {
+  it("produces plausible finite-burn transfer metrics", () => {
     expect(route.metrics.durationSeconds).toBeGreaterThan(2_600);
     expect(route.metrics.durationSeconds).toBeLessThan(2_900);
     expect(route.metrics.distanceMeters).toBeGreaterThan(20_000_000);
@@ -76,21 +78,36 @@ describe("ISS parking-orbit transfer", () => {
     expect(route.metrics.deltaVMetersPerSecond ?? 0).toBeGreaterThan(100);
     expect(route.metrics.deltaVMetersPerSecond ?? 0).toBeLessThan(180);
     expect(route.metrics.ascentDeliveredMetersPerSecond).toBe(0);
-    expect(route.metrics.impulsiveManeuversMetersPerSecond).toBe(
+    expect(route.metrics.impulsiveManeuversMetersPerSecond).toBe(0);
+    expect(route.metrics.finiteBurnDeliveredMetersPerSecond).toBe(
       route.metrics.totalModeledMetersPerSecond
     );
     expect(route.metrics.deltaVMetersPerSecond).toBe(
       route.metrics.totalModeledMetersPerSecond
     );
-    expect(route.legs[0].metrics.impulsiveManeuversMetersPerSecond).toBeGreaterThan(0);
-    expect(route.legs[1].metrics.impulsiveManeuversMetersPerSecond).toBeGreaterThan(0);
-    expect(route.metrics.impulsiveManeuversMetersPerSecond).toBeCloseTo(
-      (route.legs[0].metrics.impulsiveManeuversMetersPerSecond ?? 0) +
-        (route.legs[1].metrics.impulsiveManeuversMetersPerSecond ?? 0),
+    expect(route.legs[0].metrics.finiteBurnDeliveredMetersPerSecond).toBeGreaterThan(0);
+    expect(route.legs[1].metrics.finiteBurnDeliveredMetersPerSecond).toBeGreaterThan(0);
+    expect(route.metrics.finiteBurnDeliveredMetersPerSecond).toBeCloseTo(
+      (route.legs[0].metrics.finiteBurnDeliveredMetersPerSecond ?? 0) +
+        (route.legs[1].metrics.finiteBurnDeliveredMetersPerSecond ?? 0),
       8
     );
-    expect(route.metrics.propellantKilograms).toBeNull();
-    expect(route.metrics.peakProperAccelerationG).toBeNull();
+    expect(route.metrics.spacecraftPropellantKilograms).toBeGreaterThan(0);
+    expect(route.metrics.propellantKilograms).toBe(
+      route.metrics.spacecraftPropellantKilograms
+    );
+    expect(route.metrics.peakProperAccelerationG).toBeGreaterThan(0);
+    expect(route.metrics.peakProperAccelerationG).toBeLessThanOrEqual(
+      DEFAULT_TRANSFER_VEHICLE_PARAMETERS.maximumProperAccelerationG
+    );
+    expect(route.transferSummary).not.toBeNull();
+    expect(route.transferSummary?.propellantConsumedKilograms).toBeCloseTo(
+      route.metrics.spacecraftPropellantKilograms ?? 0,
+      8
+    );
+    expect(route.transferSummary?.departureBurnDurationSeconds).toBeGreaterThan(0);
+    expect(route.transferSummary?.arrivalBurnDurationSeconds).toBeGreaterThan(0);
+    expect(route.transferSummary?.boundaryVelocityErrorMetersPerSecond).toBeLessThan(0.25);
   });
 
   it("ends at the SGP4-propagated ISS intercept position", () => {
@@ -100,6 +117,24 @@ describe("ISS parking-orbit transfer", () => {
     expect(transferEnd).toBeDefined();
     expect(distance(transferEnd!.positionMeters, insertionState.positionMeters)).toBeLessThan(0.01);
     expect(transferEnd!.timestampIso).toBe(insertionState.timestampIso);
+    expect(distance(
+      transferEnd!.velocityMetersPerSecond,
+      insertionState.velocityMetersPerSecond
+    )).toBeLessThan(0.25);
+
+    const insertionEnd = route.legs[1].trajectory.at(-1)!;
+    const targetAtInsertionEnd = propagateIssState(
+      issOmm,
+      new Date(insertionEnd.timestampIso)
+    );
+    expect(distance(
+      insertionEnd.positionMeters,
+      targetAtInsertionEnd.positionMeters
+    )).toBeLessThan(0.01);
+    expect(distance(
+      insertionEnd.velocityMetersPerSecond,
+      targetAtInsertionEnd.velocityMetersPerSecond
+    )).toBeLessThan(0.01);
   });
 
   it("contains only finite trajectory position and velocity components", () => {
@@ -128,7 +163,28 @@ describe("ISS parking-orbit transfer", () => {
     ].every(Number.isFinite))).toBe(true);
     expect(distance(transferEnd.positionMeters, insertionState.positionMeters))
       .toBeLessThan(0.01);
-    expect(loweringRoute.metrics.impulsiveManeuversMetersPerSecond).toBeGreaterThan(0);
+    expect(loweringRoute.metrics.finiteBurnDeliveredMetersPerSecond).toBeGreaterThan(0);
+    expect(loweringRoute.metrics.spacecraftPropellantKilograms).toBeGreaterThan(0);
+  });
+
+  it("honors a lower transfer acceleration cap by lengthening the burns", () => {
+    const lowerLoadRoute = buildIssTransferRoute(issOmm, {
+      ...transferRequest,
+      transferVehicleParameters: {
+        ...DEFAULT_TRANSFER_VEHICLE_PARAMETERS,
+        maximumProperAccelerationG: 0.05
+      }
+    });
+
+    expect(lowerLoadRoute.transferSummary?.peakProperAccelerationG).toBeLessThanOrEqual(0.05);
+    expect(
+      (lowerLoadRoute.transferSummary?.departureBurnDurationSeconds ?? 0) +
+      (lowerLoadRoute.transferSummary?.arrivalBurnDurationSeconds ?? 0)
+    ).toBeGreaterThan(
+      (route.transferSummary?.departureBurnDurationSeconds ?? 0) +
+      (route.transferSummary?.arrivalBurnDurationSeconds ?? 0)
+    );
+    expect(lowerLoadRoute.transferSummary?.boundaryVelocityErrorMetersPerSecond).toBeLessThan(0.25);
   });
 
   it("rejects a rendezvous handoff in a non-TEME frame", () => {

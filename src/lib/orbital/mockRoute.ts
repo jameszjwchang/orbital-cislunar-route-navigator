@@ -128,9 +128,11 @@ function buildEarthToMoonRoute(
     distanceMeters,
     ascentDeliveredMetersPerSecond: null,
     impulsiveManeuversMetersPerSecond: null,
+    finiteBurnDeliveredMetersPerSecond: null,
     totalModeledMetersPerSecond: null,
     deltaVMetersPerSecond: null,
     ascentPropellantKilograms: null,
+    spacecraftPropellantKilograms: null,
     propellantKilograms: null,
     peakProperAccelerationG: null
   };
@@ -170,6 +172,7 @@ function buildEarthToMoonRoute(
     },
     launchProfileSearchSummary: null,
     launchSummary: null,
+    transferSummary: null,
     planningFailure: null,
     alternativeLaunchTrajectories: [],
     generatedAtIso: new Date().toISOString()

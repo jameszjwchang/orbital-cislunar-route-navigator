@@ -17,6 +17,7 @@ import {
 } from "./physicsKernel";
 import { getStandardAtmosphere, getPressureRatio } from "./standardAtmosphere";
 import type {
+  LaunchAccelerationPhase,
   LaunchSimulationParameters,
   LaunchSimulationSummary,
   MissionLeg,
@@ -57,6 +58,7 @@ interface Derivative {
   gravityLossRate: number;
   dragLossRate: number;
   throttle: number;
+  accelerationLimitActive: boolean;
 }
 
 export interface LaunchAscentResult {
@@ -90,6 +92,9 @@ export function simulateLaunchAscent(
   let peakDynamicPressure = 0;
   let peakMach = 0;
   let peakProperAccelerationG = 0;
+  let peakProperAccelerationElapsedSeconds: number | null = null;
+  let peakProperAccelerationPhase: LaunchAccelerationPhase | null = null;
+  let accelerationLimitActiveSeconds = 0;
   let gravityLoss = 0;
   let dragLoss = 0;
   let ascentDelivered = 0;
@@ -224,11 +229,22 @@ export function simulateLaunchAscent(
       integratedStep.peakDynamicPressurePascals
     );
     peakMach = Math.max(peakMach, integratedStep.peakMach);
-    peakProperAccelerationG = Math.max(
-      peakProperAccelerationG,
+    const stepPeakProperAccelerationG =
       integratedStep.peakProperAccelerationMetersPerSecondSquared /
-        STANDARD_GRAVITY
-    );
+      STANDARD_GRAVITY;
+    if (stepPeakProperAccelerationG > peakProperAccelerationG) {
+      peakProperAccelerationG = stepPeakProperAccelerationG;
+      peakProperAccelerationElapsedSeconds =
+        elapsed - step + integratedStep.peakProperAccelerationOffsetSeconds;
+      peakProperAccelerationPhase = getAccelerationPhase(
+        stageIndex,
+        upperStagePhase
+      );
+    }
+    if (engineOn) {
+      accelerationLimitActiveSeconds +=
+        integratedStep.accelerationLimitActiveSeconds;
+    }
     if (engineOn) {
       gravityLoss += integratedStep.gravityLossMetersPerSecond;
     }
@@ -352,6 +368,16 @@ export function simulateLaunchAscent(
       : "insufficient-liftoff-thrust";
   const dynamicPressureTargetExceeded =
     peakDynamicPressure > parameters.maximumDynamicPressurePascals;
+  const accelerationLimitExceeded =
+    peakProperAccelerationG > parameters.maximumProperAccelerationG + 0.02;
+  const controlWarnings = [
+    accelerationLimitExceeded
+      ? `The ${parameters.maximumProperAccelerationG.toFixed(2)} g acceleration cap was exceeded because the modeled engine minimum throttle could not hold it; peak proper acceleration reached ${peakProperAccelerationG.toFixed(2)} g.`
+      : null,
+    dynamicPressureTargetExceeded
+      ? `The ${parameters.maximumDynamicPressurePascals.toFixed(0)} Pa Max-Q throttle target was exceeded because the modeled engine minimum throttle could not hold it; peak dynamic pressure reached ${peakDynamicPressure.toFixed(0)} Pa.`
+      : null
+  ].filter((warning): warning is string => warning !== null);
   const summary: LaunchSimulationSummary = {
     vehicleName: "Falcon 9 Block 5 (public-data educational model)",
     liftoffCapable,
@@ -376,12 +402,17 @@ export function simulateLaunchAscent(
     dynamicPressureTargetExceeded,
     peakMach,
     peakProperAccelerationG,
+    peakProperAccelerationElapsedSeconds,
+    peakProperAccelerationPhase,
+    accelerationLimitG: parameters.maximumProperAccelerationG,
+    accelerationLimitActiveSeconds,
+    accelerationLimitExceeded,
     gravityLossMetersPerSecond: gravityLoss,
     dragLossMetersPerSecond: dragLoss,
     success,
     warning: success
-      ? dynamicPressureTargetExceeded
-        ? `The ${parameters.maximumDynamicPressurePascals.toFixed(0)} Pa Max-Q throttle target was exceeded because the modeled engine minimum throttle could not hold it; peak dynamic pressure reached ${peakDynamicPressure.toFixed(0)} Pa.`
+      ? controlWarnings.length > 0
+        ? controlWarnings.join(" ")
         : null
       : liftoffCapable
         ? "The selected vehicle and guidance inputs did not achieve the requested parking-orbit bounds."
@@ -413,7 +444,8 @@ export function simulateLaunchAscent(
           "Central Earth gravity with J2 oblateness",
           "Thrust with altitude-interpolated performance",
           "1976 U.S. Standard Atmosphere drag",
-          "Rotating atmosphere"
+          "Rotating atmosphere",
+          "Idealized acceleration-cap and Max-Q throttle commands"
         ],
         dataSource: "SpaceX Falcon User's Guide; NASA SMA mass/performance estimates",
         dataEpochIso: null
@@ -424,9 +456,11 @@ export function simulateLaunchAscent(
         distanceMeters,
         ascentDeliveredMetersPerSecond: ascentDelivered,
         impulsiveManeuversMetersPerSecond: 0,
+        finiteBurnDeliveredMetersPerSecond: 0,
         totalModeledMetersPerSecond: ascentDelivered,
         deltaVMetersPerSecond: ascentDelivered,
         ascentPropellantKilograms: consumed,
+        spacecraftPropellantKilograms: 0,
         propellantKilograms: consumed,
         peakProperAccelerationG
       },
@@ -446,7 +480,7 @@ export function simulateLaunchAscent(
         {
           id: "open-guidance",
           title: "Educational pitch guidance",
-          detail: "A transparent pitch program and altitude feedback replace SpaceX's proprietary guidance, navigation, and control; route success also requires the final orbit plane to be within 1 degree of the commanded ISS plane.",
+          detail: "A transparent pitch program and altitude feedback replace SpaceX's proprietary guidance, navigation, and control. An ideal throttle command enforces the selected acceleration cap whenever engine minimum throttle permits it; route success also requires the final orbit plane to be within 1 degree of the commanded ISS plane.",
           consequence: "This is not an operational Falcon 9 trajectory or a launch-safety tool."
         },
         {
@@ -488,7 +522,13 @@ function evaluateDerivative(
     stage.specificImpulseSeaLevelSeconds,
     pressureRatio
   );
-  const throttle = forcedThrottle ?? getThrottle(state.mass, thrust, dynamicPressure, stage, parameters);
+  const throttleCommand = forcedThrottle === undefined
+    ? getThrottleCommand(state.mass, thrust, dynamicPressure, stage, parameters)
+    : {
+        throttle: forcedThrottle,
+        accelerationLimitActive: false
+      };
+  const throttle = throttleCommand.throttle;
   const direction = getGuidanceDirection(
     state,
     elapsed,
@@ -527,7 +567,8 @@ function evaluateDerivative(
       : 0,
     gravityLossRate: Math.max(0, -dot(gravityAcceleration, velocityDirection)),
     dragLossRate: magnitude(dragForce) / state.mass,
-    throttle
+    throttle,
+    accelerationLimitActive: throttleCommand.accelerationLimitActive
   };
 }
 
@@ -550,6 +591,8 @@ function rk4Step(
   peakDynamicPressurePascals: number;
   peakMach: number;
   peakProperAccelerationMetersPerSecondSquared: number;
+  peakProperAccelerationOffsetSeconds: number;
+  accelerationLimitActiveSeconds: number;
   endingProperAcceleration: Vector3Meters;
 } {
   const derivative = (candidate: NumericState, time: number) =>
@@ -568,6 +611,15 @@ function rk4Step(
   const k2 = derivative(offsetState(state, k1, dt / 2), elapsed + dt / 2);
   const k3 = derivative(offsetState(state, k2, dt / 2), elapsed + dt / 2);
   const k4 = derivative(offsetState(state, k3, dt), elapsed + dt);
+  const properAccelerationSamples = [
+    { magnitude: magnitude(k1.properAcceleration), offsetSeconds: 0 },
+    { magnitude: magnitude(k2.properAcceleration), offsetSeconds: dt / 2 },
+    { magnitude: magnitude(k3.properAcceleration), offsetSeconds: dt / 2 },
+    { magnitude: magnitude(k4.properAcceleration), offsetSeconds: dt }
+  ];
+  const peakProperAccelerationSample = properAccelerationSamples.reduce(
+    (peak, sample) => sample.magnitude > peak.magnitude ? sample : peak
+  );
 
   return {
     state: {
@@ -603,12 +655,16 @@ function rk4Step(
       k4.dynamicPressure
     ),
     peakMach: Math.max(k1.mach, k2.mach, k3.mach, k4.mach),
-    peakProperAccelerationMetersPerSecondSquared: Math.max(
-      magnitude(k1.properAcceleration),
-      magnitude(k2.properAcceleration),
-      magnitude(k3.properAcceleration),
-      magnitude(k4.properAcceleration)
-    ),
+    peakProperAccelerationMetersPerSecondSquared:
+      peakProperAccelerationSample.magnitude,
+    peakProperAccelerationOffsetSeconds:
+      peakProperAccelerationSample.offsetSeconds,
+    accelerationLimitActiveSeconds:
+      (dt / 6) *
+      (Number(k1.accelerationLimitActive) +
+        2 * Number(k2.accelerationLimitActive) +
+        2 * Number(k3.accelerationLimitActive) +
+        Number(k4.accelerationLimitActive)),
     endingProperAcceleration: k4.properAcceleration
   };
 }
@@ -751,20 +807,38 @@ function interpolatePitchProgram(elapsed: number): number {
   return lerp(18, 12, Math.min(1, (elapsed - 130) / 30));
 }
 
-function getThrottle(
+function getThrottleCommand(
   mass: number,
   thrust: number,
   dynamicPressure: number,
   stage: RocketStageParameters,
   parameters: LaunchSimulationParameters
-): number {
+): { throttle: number; accelerationLimitActive: boolean } {
   const accelerationLimit =
     (parameters.maximumProperAccelerationG * STANDARD_GRAVITY * mass) / thrust;
   const qLimit = dynamicPressure > parameters.maximumDynamicPressurePascals * 0.9
     ? parameters.maximumDynamicPressurePascals / dynamicPressure
     : 1;
 
-  return clamp(Math.min(1, accelerationLimit, qLimit), stage.minimumThrottle, 1);
+  return {
+    throttle: clamp(
+      Math.min(1, accelerationLimit, qLimit),
+      stage.minimumThrottle,
+      1
+    ),
+    accelerationLimitActive:
+      accelerationLimit < Math.min(1, qLimit) - 1e-12
+  };
+}
+
+function getAccelerationPhase(
+  stageIndex: 1 | 2,
+  upperStagePhase: UpperStagePhase
+): LaunchAccelerationPhase {
+  if (stageIndex === 1) return "first-stage ascent";
+  return upperStagePhase === "circularization-burn"
+    ? "second-stage circularization burn"
+    : "second-stage insertion burn";
 }
 
 function getOsculatingOrbit(position: Vector3Meters, velocity: Vector3Meters): {

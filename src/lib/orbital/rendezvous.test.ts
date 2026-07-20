@@ -169,6 +169,14 @@ describe("continuous parking-orbit rendezvous search", () => {
     expect(() => solveParkingOrbitRendezvous(omm, lowState))
       .toThrow(RendezvousCandidateNotFoundError);
   });
+
+  it("uses the same typed failure when propulsion capacity rejects every candidate", () => {
+    expect(() => solveParkingOrbitRendezvousProfiles(
+      omm,
+      createCircularParkingState(),
+      { maximumTotalDeltaVMetersPerSecond: 1 }
+    )).toThrow(RendezvousCandidateNotFoundError);
+  });
 });
 
 function createCircularParkingState(): StateVector {

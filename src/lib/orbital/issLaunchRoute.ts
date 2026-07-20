@@ -15,6 +15,7 @@ import {
   type ParkingRendezvousSolution
 } from "./rendezvous";
 import { getSpaceportById } from "./spaceports";
+import { getTransferVehicleDeltaVCapacity } from "./transferVehicles";
 import type {
   AlternativeLaunchTrajectory,
   LaunchProfileRankings,
@@ -108,6 +109,7 @@ function buildIssGroundLaunchAtDeparture(
       launchProfileRankings: createEmptyLaunchProfileRankings(),
       launchProfileSearchSummary: null,
       launchSummary: ascent.summary,
+      transferSummary: null,
       planningFailure: null,
       alternativeLaunchTrajectories: [],
       generatedAtIso: new Date().toISOString()
@@ -120,7 +122,11 @@ function buildIssGroundLaunchAtDeparture(
       omm,
       ascent.insertionState,
       request.rendezvousProfileMode,
-      precomputed?.rendezvous
+      precomputed?.rendezvous,
+      getTransferVehicleDeltaVCapacity(
+        request.transferVehicleParameters,
+        request.launchParameters.payloadMassKilograms
+      )
     );
   } catch (error) {
     if (!(error instanceof RendezvousCandidateNotFoundError)) {
@@ -159,6 +165,7 @@ function buildIssGroundLaunchAtDeparture(
     launchProfileRankings: createEmptyLaunchProfileRankings(),
     launchProfileSearchSummary: null,
     launchSummary: ascent.summary,
+    transferSummary: transfer.transferSummary,
     planningFailure: null,
     alternativeLaunchTrajectories: [],
     generatedAtIso: new Date().toISOString()
@@ -195,7 +202,7 @@ function buildRendezvousFailureRoute(
     new Date(ascent.insertionState.timestampIso)
   );
   const planningMessage =
-    "Parking orbit was reached, but the bounded search found no Lambert intercept satisfying the 180 km transfer-periapsis constraint.";
+    "Parking orbit was reached, but the bounded search found no Lambert intercept satisfying both the 180 km transfer-periapsis screen and the modeled spacecraft propellant capacity.";
 
   return {
     ...launchRequest,
@@ -219,6 +226,7 @@ function buildRendezvousFailureRoute(
     launchProfileRankings: createEmptyLaunchProfileRankings(),
     launchProfileSearchSummary: null,
     launchSummary: ascent.summary,
+    transferSummary: null,
     planningFailure: {
       code: "rendezvous-candidate-not-found",
       message: planningMessage
@@ -260,7 +268,14 @@ function buildRankedLaunchProfiles(
     try {
       profileSearch = solveParkingOrbitRendezvousProfiles(
         omm,
-        ascent.insertionState
+        ascent.insertionState,
+        {
+          maximumTotalDeltaVMetersPerSecond:
+            getTransferVehicleDeltaVCapacity(
+              request.transferVehicleParameters,
+              request.launchParameters.payloadMassKilograms
+            )
+        }
       );
     } catch (error) {
       if (!(error instanceof RendezvousCandidateNotFoundError)) throw error;
@@ -476,10 +491,31 @@ function combineMetrics(
       ? null
       : phasing.impulsiveManeuversMetersPerSecond +
         transfer.impulsiveManeuversMetersPerSecond;
-  const totalModeledMetersPerSecond =
-    ascentDeliveredMetersPerSecond === null || impulsiveManeuversMetersPerSecond === null
+  const finiteBurnDeliveredMetersPerSecond =
+    phasing.finiteBurnDeliveredMetersPerSecond === null ||
+    transfer.finiteBurnDeliveredMetersPerSecond === null
       ? null
-      : ascentDeliveredMetersPerSecond + impulsiveManeuversMetersPerSecond;
+      : phasing.finiteBurnDeliveredMetersPerSecond +
+        transfer.finiteBurnDeliveredMetersPerSecond;
+  const totalModeledMetersPerSecond =
+    ascentDeliveredMetersPerSecond === null ||
+    finiteBurnDeliveredMetersPerSecond === null ||
+    impulsiveManeuversMetersPerSecond === null
+      ? null
+      : ascentDeliveredMetersPerSecond +
+        finiteBurnDeliveredMetersPerSecond +
+        impulsiveManeuversMetersPerSecond;
+  const spacecraftPropellantKilograms =
+    transfer.spacecraftPropellantKilograms;
+  const propellantKilograms =
+    ascent.ascentPropellantKilograms === null ||
+    spacecraftPropellantKilograms === null
+      ? null
+      : ascent.ascentPropellantKilograms + spacecraftPropellantKilograms;
+  const peakProperAccelerationValues = [
+    ascent.peakProperAccelerationG,
+    transfer.peakProperAccelerationG
+  ].filter((value): value is number => value !== null);
 
   return {
     durationSeconds:
@@ -488,13 +524,16 @@ function combineMetrics(
       ascent.distanceMeters + phasing.distanceMeters + transfer.distanceMeters,
     ascentDeliveredMetersPerSecond,
     impulsiveManeuversMetersPerSecond,
+    finiteBurnDeliveredMetersPerSecond,
     totalModeledMetersPerSecond,
     deltaVMetersPerSecond: totalModeledMetersPerSecond,
     ascentPropellantKilograms: ascent.ascentPropellantKilograms,
-    // Transfer propulsion and vehicle mass are intentionally undefined, so a
-    // route-total propellant number would falsely imply full-mission coverage.
-    propellantKilograms: null,
-    peakProperAccelerationG: ascent.peakProperAccelerationG
+    spacecraftPropellantKilograms,
+    propellantKilograms,
+    peakProperAccelerationG:
+      peakProperAccelerationValues.length === 0
+        ? null
+        : Math.max(...peakProperAccelerationValues)
   };
 }
 

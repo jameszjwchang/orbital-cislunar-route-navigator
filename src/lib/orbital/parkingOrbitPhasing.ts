@@ -33,10 +33,13 @@ export function buildParkingOrbitPhasingLeg(
   omm: IssOmmRecord,
   insertionState: StateVector,
   mode: RendezvousProfileMode = "minimum-fuel",
-  rendezvousOverride?: ParkingRendezvousSolution
+  rendezvousOverride?: ParkingRendezvousSolution,
+  maximumTotalDeltaVMetersPerSecond?: number
 ): ParkingOrbitPhasingResult {
   const rendezvous = rendezvousOverride ??
-    solveParkingOrbitRendezvous(omm, insertionState, mode);
+    solveParkingOrbitRendezvous(omm, insertionState, mode, {
+      maximumTotalDeltaVMetersPerSecond
+    });
   const sampled = sampleParkingOrbit(
     insertionState,
     rendezvous.departureState,
@@ -71,9 +74,11 @@ export function buildParkingOrbitPhasingLeg(
         distanceMeters: sampled.distanceMeters,
         ascentDeliveredMetersPerSecond: 0,
         impulsiveManeuversMetersPerSecond: 0,
+        finiteBurnDeliveredMetersPerSecond: 0,
         totalModeledMetersPerSecond: 0,
         deltaVMetersPerSecond: 0,
         ascentPropellantKilograms: 0,
+        spacecraftPropellantKilograms: 0,
         propellantKilograms: 0,
         peakProperAccelerationG: null
       },
@@ -98,9 +103,9 @@ export function buildParkingOrbitPhasingLeg(
           id: "lambert-opportunity-search",
           title: "Continuous three-dimensional transfer handoff",
           detail:
-            `The selected opportunity coasts for ${(rendezvous.waitSeconds / 3_600).toFixed(2)} hours, then uses a ${(rendezvous.transferDurationSeconds / 60).toFixed(1)} minute Lambert transfer with a ${rendezvous.totalDeltaVMetersPerSecond.toFixed(1)} m/s two-burn requirement and ${(rendezvous.transferPeriapsisAltitudeMeters / 1_000).toFixed(1)} km two-body periapsis altitude.`,
+            `The selected opportunity coasts for ${(rendezvous.waitSeconds / 3_600).toFixed(2)} hours, then uses a ${(rendezvous.transferDurationSeconds / 60).toFixed(1)} minute Lambert seed with a ${rendezvous.totalDeltaVMetersPerSecond.toFixed(1)} m/s two-impulse proxy and ${(rendezvous.transferPeriapsisAltitudeMeters / 1_000).toFixed(1)} km two-body periapsis altitude.`,
           consequence:
-            "The coast and transfer now share the same departure state; finite burns, collision avoidance, proximity operations, and docking are still outside the model."
+            "The coast ends at the finite departure-burn start state; collision avoidance, proximity operations, and docking remain outside the model."
         }
       ]
     }
