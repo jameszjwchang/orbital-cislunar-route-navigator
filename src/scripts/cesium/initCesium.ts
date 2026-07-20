@@ -87,9 +87,11 @@ const TARGET_ENTITY_ID = "active-target";
 const ISS_LIVE_ENTITY_ID = "iss-live";
 const ISS_PAST_TRAIL_ENTITY_PREFIX = "iss-live-past-";
 const ISS_FUTURE_TRAIL_ENTITY_PREFIX = "iss-live-future-";
+const ISS_TRAVELED_TRAIL_ENTITY_ID = "iss-traveled-since-refresh";
 const ISS_TRACKING_WINDOW_SECONDS = 30 * 60;
 const ISS_TRACKING_SAMPLE_COUNT = 121;
 const ISS_TRAIL_SEGMENT_COUNT = 60;
+const ISS_TRAIL_WIDTH = 3.5;
 const ISS_TRACKING_REFRESH_INTERVAL_MS = 60_000;
 const ISS_STATUS_REFRESH_INTERVAL_MS = 1_000;
 const ISS_PULSE_RENDER_INTERVAL_MS = 125;
@@ -168,8 +170,14 @@ let activeFocusMode: FocusMode | null = null;
 let lastFocusTarget: Cartesian3 | null = null;
 let lastManualIssFocusCenter: Cartesian3 | null = null;
 let issModelVisible = false;
+let issFutureTrailSamples: IssTrailSample[] = [];
 
 type FocusMode = "earth" | "moon" | "iss";
+
+interface IssTrailSample {
+  timestampMilliseconds: number;
+  position: Cartesian3;
+}
 
 const EARTH_ZOOM_PROFILE: LogarithmicZoomProfile = {
   targetRadiusMeters: EARTH_RADIUS_METERS,
@@ -1966,7 +1974,7 @@ async function initializeIssTracker(viewer: Viewer): Promise<void> {
   }
 
   const updateStatus = (): void => {
-    const now = new Date();
+    const now = JulianDate.toDate(viewer.clock.currentTime);
     setText(
       "iss-model-time",
       estimateAvailable
@@ -1985,6 +1993,7 @@ async function initializeIssTracker(viewer: Viewer): Promise<void> {
           ? "CelesTrak OMM snapshot unavailable"
           : "Loading CelesTrak OMM snapshot…"
     );
+    updateIssTraveledTrail(viewer);
   };
 
   const updateNetworkStatus = (): void => {
@@ -2072,20 +2081,41 @@ function drawIssTracker(
 ): void {
   removeIssTrackerEntities(viewer);
 
-  addFadingIssTrail(viewer, past.map(statePositionToFixedCartesian), {
+  const pastPositions = past.map(statePositionToFixedCartesian);
+  const futurePositions = future.map(statePositionToFixedCartesian);
+
+  addFadingIssTrail(viewer, pastPositions, {
     entityPrefix: ISS_PAST_TRAIL_ENTITY_PREFIX,
     name: "ISS modeled previous 30 minutes",
     opacityAtStart: 0,
     opacityAtEnd: 1,
     dashed: false
   });
-  addFadingIssTrail(viewer, future.map(statePositionToFixedCartesian), {
+  addFadingIssTrail(viewer, futurePositions, {
     entityPrefix: ISS_FUTURE_TRAIL_ENTITY_PREFIX,
     name: "ISS projected next 30 minutes",
     opacityAtStart: 1,
     opacityAtEnd: 0,
     dashed: true
   });
+
+  issFutureTrailSamples = future.map((state, index) => ({
+    timestampMilliseconds: new Date(state.timestampIso).getTime(),
+    position: futurePositions[index]
+  }));
+  const futureStart = futurePositions[0];
+  if (futureStart) {
+    viewer.entities.add({
+      id: ISS_TRAVELED_TRAIL_ENTITY_ID,
+      name: "ISS modeled traveled path since the latest window refresh",
+      polyline: {
+        positions: [futureStart, futureStart],
+        width: ISS_TRAIL_WIDTH,
+        material: Color.WHITE,
+        show: false
+      }
+    });
+  }
 
   const sampledPosition = new SampledPositionProperty();
   for (const state of [...past, ...future.slice(1)]) {
@@ -2121,10 +2151,9 @@ function drawIssTracker(
       },
       point: {
         color: Color.WHITE,
-        outlineColor: Color.fromCssColorString("#59c8f3"),
+        outlineColor: Color.fromCssColorString("#041018"),
         outlineWidth: 2,
         pixelSize: new CallbackProperty(getIssPulsePixelSize, false),
-        disableDepthTestDistance: Number.POSITIVE_INFINITY,
         show: activeFocusMode !== "iss"
       },
       label: {
@@ -2186,7 +2215,7 @@ function addFadingIssTrail(
       name: options.name,
       polyline: {
         positions: segmentPositions,
-        width: options.width ?? 3.5,
+        width: options.width ?? ISS_TRAIL_WIDTH,
         material: options.dashed
           ? new PolylineDashMaterialProperty({
               color,
@@ -2197,6 +2226,40 @@ function addFadingIssTrail(
       }
     });
   });
+}
+
+function updateIssTraveledTrail(viewer: Viewer): void {
+  const traveledTrail = viewer.entities.getById(ISS_TRAVELED_TRAIL_ENTITY_ID);
+  const polyline = traveledTrail?.polyline;
+  const firstSample = issFutureTrailSamples[0];
+  if (!polyline || !firstSample) {
+    return;
+  }
+
+  const currentTimeMilliseconds = JulianDate.toDate(viewer.clock.currentTime).getTime();
+  const positions = issFutureTrailSamples
+    .filter((sample) => sample.timestampMilliseconds <= currentTimeMilliseconds)
+    .map((sample) => sample.position);
+  const currentPosition =
+    liveIssEntity?.position?.getValue(viewer.clock.currentTime, new Cartesian3()) ?? null;
+
+  if (positions.length === 0) {
+    positions.push(firstSample.position);
+  }
+  if (
+    currentPosition &&
+    currentTimeMilliseconds >= firstSample.timestampMilliseconds &&
+    Cartesian3.distanceSquared(positions[positions.length - 1], currentPosition) > 0.01
+  ) {
+    positions.push(currentPosition);
+  }
+
+  const hasTraveledDistance = positions.length > 1;
+  polyline.show = new ConstantProperty(hasTraveledDistance);
+  if (hasTraveledDistance) {
+    polyline.positions = new ConstantProperty(positions);
+  }
+  viewer.scene.requestRender();
 }
 
 function getIssTrailOpacity(progress: number, options: IssTrailOptions): number {
@@ -2222,8 +2285,10 @@ function getIssInitialViewOffset(): Cartesian3 {
 }
 
 function removeIssTrackerEntities(viewer: Viewer): void {
+  issFutureTrailSamples = [];
   for (const entity of [...viewer.entities.values]) {
     if (
+      entity.id === ISS_TRAVELED_TRAIL_ENTITY_ID ||
       entity.id.startsWith(ISS_FUTURE_TRAIL_ENTITY_PREFIX) ||
       entity.id.startsWith(ISS_PAST_TRAIL_ENTITY_PREFIX)
     ) {
