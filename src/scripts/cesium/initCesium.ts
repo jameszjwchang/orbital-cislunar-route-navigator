@@ -46,13 +46,14 @@ import {
 import { SPACEPORTS, getSpaceportById } from "@/lib/orbital/spaceports";
 import { DEFAULT_FALCON_9_PARAMETERS } from "@/lib/orbital/launchVehicles";
 import { DEFAULT_TRANSFER_VEHICLE_PARAMETERS } from "@/lib/orbital/transferVehicles";
-import { loadIssOmm, sampleIssOrbit } from "@/lib/orbital/issEphemeris";
+import { getIssOmmEpoch, loadIssOmm, sampleIssOrbit } from "@/lib/orbital/issEphemeris";
 import {
   clampZoomCenterDistance,
   getLogarithmicZoomCenterDistance,
   type LogarithmicZoomProfile
 } from "@/lib/logarithmicZoom";
 import {
+  formatDataAge,
   formatDateTimeUtc,
   parseUtcDateTimeInput
 } from "@/lib/dateTime";
@@ -90,6 +91,7 @@ const ISS_TRACKING_WINDOW_SECONDS = 30 * 60;
 const ISS_TRACKING_SAMPLE_COUNT = 121;
 const ISS_TRAIL_SEGMENT_COUNT = 60;
 const ISS_TRACKING_REFRESH_INTERVAL_MS = 60_000;
+const ISS_STATUS_REFRESH_INTERVAL_MS = 1_000;
 const ISS_PULSE_RENDER_INTERVAL_MS = 125;
 const ISS_PULSE_PERIOD_MS = 4_000;
 const ISS_MIN_VIEW_DISTANCE_METERS = 8;
@@ -1954,11 +1956,65 @@ async function initializeIssTracker(viewer: Viewer): Promise<void> {
   const focusButton = document.querySelector<HTMLButtonElement>(
     '[data-cesium-action="focus-iss"]'
   );
+  let orbitalDataEpoch: Date | null = null;
+  let orbitalDataLoadAttempted = false;
+  let estimateAvailable = false;
+  let trajectoryUpdateInProgress = false;
+
   if (focusButton) {
     focusButton.disabled = true;
   }
 
-  const update = async (): Promise<void> => {
+  const updateStatus = (): void => {
+    const now = new Date();
+    setText(
+      "iss-model-time",
+      estimateAvailable
+        ? formatDateTimeUtc(now)
+        : orbitalDataLoadAttempted
+          ? "Estimate unavailable"
+          : "Loading estimate…"
+    );
+    setText(
+      "iss-source-status",
+      orbitalDataEpoch
+        ? `CelesTrak OMM snapshot · element epoch ${formatDateTimeUtc(
+            orbitalDataEpoch
+          )} · ${formatDataAge((now.getTime() - orbitalDataEpoch.getTime()) / 1_000)} old`
+        : orbitalDataLoadAttempted
+          ? "CelesTrak OMM snapshot unavailable"
+          : "Loading CelesTrak OMM snapshot…"
+    );
+  };
+
+  const updateNetworkStatus = (): void => {
+    const status = document.getElementById("iss-network-status");
+    if (!status) {
+      return;
+    }
+
+    const isOnline = navigator.onLine;
+    status.dataset.networkState = isOnline ? "online" : "offline";
+    status.textContent = isOnline
+      ? "Online · source remains a snapshot"
+      : estimateAvailable
+        ? "Offline · using loaded snapshot"
+        : orbitalDataLoadAttempted
+          ? "Offline · snapshot unavailable"
+          : "Offline · loading snapshot";
+  };
+
+  const updateTrajectory = async (): Promise<void> => {
+    if (trajectoryUpdateInProgress) {
+      return;
+    }
+
+    trajectoryUpdateInProgress = true;
+    if (!estimateAvailable) {
+      orbitalDataLoadAttempted = false;
+      updateStatus();
+      updateNetworkStatus();
+    }
     try {
       const omm = await loadIssOmm();
       const now = new Date();
@@ -1976,18 +2032,32 @@ async function initializeIssTracker(viewer: Viewer): Promise<void> {
       );
 
       drawIssTracker(viewer, past, future);
-      setText("iss-tracking-status", `Live estimate · ${formatDateTimeUtc(now)}`);
+      orbitalDataEpoch = getIssOmmEpoch(omm);
+      orbitalDataLoadAttempted = true;
+      estimateAvailable = true;
+      updateStatus();
+      updateNetworkStatus();
       if (focusButton) {
         focusButton.disabled = false;
       }
     } catch (error) {
-      console.error("Unable to update live ISS tracker.", error);
-      setText("iss-tracking-status", "Tracking unavailable");
+      orbitalDataLoadAttempted = true;
+      console.error("Unable to update the modeled ISS position.", error);
+      updateStatus();
+      updateNetworkStatus();
+    } finally {
+      trajectoryUpdateInProgress = false;
     }
   };
 
-  await update();
-  window.setInterval(() => void update(), ISS_TRACKING_REFRESH_INTERVAL_MS);
+  updateStatus();
+  updateNetworkStatus();
+  window.addEventListener("online", updateNetworkStatus);
+  window.addEventListener("offline", updateNetworkStatus);
+  window.setInterval(updateStatus, ISS_STATUS_REFRESH_INTERVAL_MS);
+
+  await updateTrajectory();
+  window.setInterval(() => void updateTrajectory(), ISS_TRACKING_REFRESH_INTERVAL_MS);
   window.setInterval(() => {
     if (!issModelVisible) {
       viewer.scene.requestRender();
@@ -2004,7 +2074,7 @@ function drawIssTracker(
 
   addFadingIssTrail(viewer, past.map(statePositionToFixedCartesian), {
     entityPrefix: ISS_PAST_TRAIL_ENTITY_PREFIX,
-    name: "ISS previous 30 minutes",
+    name: "ISS modeled previous 30 minutes",
     opacityAtStart: 0,
     opacityAtEnd: 1,
     dashed: false
@@ -2036,7 +2106,7 @@ function drawIssTracker(
   } else {
     liveIssEntity = viewer.entities.add({
       id: ISS_LIVE_ENTITY_ID,
-      name: "International Space Station — live SGP4 estimate",
+      name: "International Space Station — modeled SGP4 position",
       description:
         "Current estimated ISS position propagated from the bundled CelesTrak OMM. Model credit: NASA VTAD.",
       position: sampledPosition,
@@ -2058,7 +2128,7 @@ function drawIssTracker(
         show: activeFocusMode !== "iss"
       },
       label: {
-        text: "ISS • LIVE",
+        text: "ISS • ESTIMATED",
         fillColor: Color.WHITE,
         font: "700 14px Arial, sans-serif",
         outlineColor: Color.BLACK,
@@ -2630,14 +2700,6 @@ function formatDuration(durationSeconds: number): string {
   const seconds = roundedSeconds % 60;
 
   return `${minutes} min ${seconds.toString().padStart(2, "0")} s`;
-}
-
-function formatDataAge(ageSeconds: number): string {
-  if (ageSeconds < 3_600) {
-    return `${Math.max(Math.round(ageSeconds / 60), 0)} min`;
-  }
-
-  return `${(ageSeconds / 3_600).toFixed(1)} h`;
 }
 
 function getSelectedLaunchSite(): LaunchSite {

@@ -88,7 +88,7 @@ export function propagateIssState(omm: IssOmmRecord, date: Date): StateVector {
 
 export function createIssSnapshot(omm: IssOmmRecord, date: Date): TargetSnapshot {
   const state = propagateIssState(omm, date);
-  const epoch = parseOmmEpoch(omm.EPOCH);
+  const epoch = getIssOmmEpoch(omm);
   const geocentricRadiusMeters = magnitude(state.positionMeters);
   const geodetic = eciToGeodetic(
     {
@@ -111,6 +111,10 @@ export function createIssSnapshot(omm: IssOmmRecord, date: Date): TargetSnapshot
     dataEpochIso: epoch.toISOString(),
     dataAgeSeconds: Math.abs(date.getTime() - epoch.getTime()) / 1_000
   };
+}
+
+export function getIssOmmEpoch(omm: IssOmmRecord): Date {
+  return parseOmmEpoch(omm.EPOCH);
 }
 
 export function sampleIssOrbit(

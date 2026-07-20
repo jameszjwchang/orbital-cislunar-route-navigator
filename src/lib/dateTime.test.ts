@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTimeUtc, parseUtcDateTimeInput } from "./dateTime";
+import { formatDataAge, formatDateTimeUtc, parseUtcDateTimeInput } from "./dateTime";
 
 describe("UTC date and time display", () => {
   it("formats timestamps with seconds in the requested UTC style", () => {
@@ -16,6 +16,18 @@ describe("UTC date and time display", () => {
 
   it("reports invalid timestamps without exposing raw input", () => {
     expect(formatDateTimeUtc("not-a-date")).toBe("Unavailable");
+  });
+
+  it("formats orbital-data age from seconds through days", () => {
+    expect(formatDataAge(42)).toBe("42 s");
+    expect(formatDataAge(120)).toBe("2 min");
+    expect(formatDataAge(5_400)).toBe("1.5 h");
+    expect(formatDataAge(172_800)).toBe("2.0 d");
+  });
+
+  it("handles invalid or clock-skewed orbital-data ages", () => {
+    expect(formatDataAge(Number.NaN)).toBe("Unavailable");
+    expect(formatDataAge(-30)).toBe("0 s");
   });
 
   it("parses the displayed format as UTC", () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import issOmmPayload from "../../../public/data/iss-omm.json";
 import {
   createIssSnapshot,
+  getIssOmmEpoch,
   propagateIssState,
   type IssOmmRecord
 } from "./issEphemeris";
@@ -39,9 +40,7 @@ describe("ISS SGP4 ephemeris", () => {
   });
 
   it("reports absolute ephemeris separation for states before or after the OMM epoch", () => {
-    const epoch = new Date(
-      issOmm.EPOCH.endsWith("Z") ? issOmm.EPOCH : `${issOmm.EPOCH}Z`
-    );
+    const epoch = getIssOmmEpoch(issOmm);
     const before = createIssSnapshot(
       issOmm,
       new Date(epoch.getTime() - 3_600_000)
@@ -53,6 +52,10 @@ describe("ISS SGP4 ephemeris", () => {
 
     expect(before.dataAgeSeconds).toBeCloseTo(3_600, 8);
     expect(after.dataAgeSeconds).toBeCloseTo(3_600, 8);
+  });
+
+  it("exposes the normalized orbital-data epoch for freshness displays", () => {
+    expect(getIssOmmEpoch(issOmm).toISOString()).toBe("2026-07-13T02:54:40.039Z");
   });
 });
 

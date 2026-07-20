@@ -757,6 +757,37 @@ h2 {
   font-size: inherit;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
+  text-align: right;
+}
+
+.iss-tracking-details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 12px;
+  padding: 8px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  line-height: 1.35;
+}
+
+.iss-tracking-details > span {
+  color: var(--soft);
+}
+
+.iss-tracking-details strong {
+  color: var(--text);
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: right;
+}
+
+#iss-network-status[data-network-state="online"] {
+  color: var(--accent-bright);
+}
+
+#iss-network-status[data-network-state="offline"] {
+  color: var(--warm);
 }
 
 .iss-tracking-legend span {

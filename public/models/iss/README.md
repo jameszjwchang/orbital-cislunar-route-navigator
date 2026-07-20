@@ -5,4 +5,5 @@ Technology Applications and Development (VTAD).
 
 Source: https://science.nasa.gov/resource/international-space-station-3d-model/
 
-Downloaded July 14, 2026. The asset is used as the live ISS marker in the Cesium scene.
+Downloaded July 14, 2026. The asset is used as the modeled ISS position marker in the
+Cesium scene.
