@@ -8,7 +8,10 @@ const homeUrl = import.meta.env.BASE_URL;
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="description" content="About the orbital cislunar route navigation visualization." />
+    <meta
+      name="description"
+      content="Mission brief for the physics-backed educational Earth-to-ISS route planner."
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>About | Orbital Cislunar Route Navigation</title>
   </head>
@@ -20,8 +23,10 @@ const homeUrl = import.meta.env.BASE_URL;
         <p class="eyebrow">Project Brief</p>
         <h1>Orbital Cislunar Route Navigation</h1>
         <p>
-          This project is an interactive educational website for visualizing simplified
-          Earth-orbit and Earth-Moon route concepts in a 3D CesiumJS scene.
+          This solo project is an interactive educational route planner that combines
+          public orbital data, numerical launch simulation, and a 3D CesiumJS scene.
+          The Earth-to-ISS route is physics-backed; the Earth-to-Moon route remains a
+          clearly labeled conceptual visualization.
         </p>
       </section>
 
@@ -31,8 +36,10 @@ const homeUrl = import.meta.env.BASE_URL;
           <p>
             The current version starts at a selected launch site, searches for ISS
             orbital-plane crossings, numerically simulates a staged Falcon 9 ascent,
-            and shows current SGP4-propagated ISS state data and an analytical
-            parking-orbit transfer.
+            propagates the achieved parking-orbit state with Earth J2, and searches
+            coast-and-transfer candidates for fastest, balanced, and minimum-fuel
+            objectives. The selected route is refined around finite spacecraft burns
+            and a three-dimensional Lambert coast to the SGP4-propagated ISS state.
           </p>
         </article>
 
@@ -42,18 +49,19 @@ const homeUrl = import.meta.env.BASE_URL;
             This is not a flight solution. The ascent is a 3-DOF point-mass engineering
             model built from incomplete public vehicle data, a standard atmosphere,
             and educational guidance. It does not reproduce SpaceX flight software,
-            weather, winds, range safety, structural dynamics, detailed aerodynamics,
-            rendezvous phasing, proximity operations, or docking.
+            weather, winds, six-degree-of-freedom attitude, range safety, structural
+            dynamics, detailed aerodynamics, navigation uncertainty, collision
+            avoidance, proximity operations, or docking.
           </p>
         </article>
 
         <article>
           <h2>Future direction</h2>
           <p>
-            Later versions can connect the achieved parking-orbit state continuously
-            to an optimized ISS rendezvous, add day-specific atmosphere and winds,
-            higher-fidelity guidance and aerodynamics, perturbations, operational
-            constraints, and cislunar trajectory design.
+            Later versions can replace the conceptual Moon path with cislunar transfer,
+            lunar orbit insertion, and powered-descent models; add day-specific
+            atmosphere and winds; increase gravity, guidance, and aerodynamic fidelity;
+            and introduce operational constraints, proximity operations, and docking.
           </p>
         </article>
       </section>
