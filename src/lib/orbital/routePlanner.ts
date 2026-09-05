@@ -43,6 +43,9 @@ export const DEFAULT_ROUTE_REQUEST: RouteRequest = {
 
 export async function getRoute(request: Partial<RouteRequest> = {}): Promise<RouteResult> {
   const routeType = request.routeType ?? DEFAULT_ROUTE_REQUEST.routeType;
+  if (!isRouteType(routeType) || (request.targetId !== undefined && !isTargetAvailableForRouteType(request.targetId, routeType))) {
+    throw new Error("This destination is not supported by the selected route model.");
+  }
   const targetId =
     request.targetId && isTargetAvailableForRouteType(request.targetId, routeType)
       ? request.targetId

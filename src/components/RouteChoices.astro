@@ -1,0 +1,14 @@
+<section id="route-choices" class="route-choices" aria-label="Route choices" hidden>
+  <div class="choices-heading"><h2>Choose a route</h2><p class="muted-copy">Compare launch times and estimated time in flight. Selecting a card refines the journey.</p></div>
+  <fieldset class="profile-mode-selector" id="rendezvous-profile-mode" hidden>
+    <legend><span>Prefer</span><small>Top 3 · Next 72 hours</small></legend>
+    <div class="profile-mode-options">
+      <label><input type="radio" name="rendezvousProfileMode" value="balanced" checked /><span>Balanced</span></label>
+      <label><input type="radio" name="rendezvousProfileMode" value="fastest" /><span>Shortest flight</span></label>
+      <label><input type="radio" name="rendezvousProfileMode" value="minimum-fuel" /><span>Lowest transfer Δv</span></label>
+    </div>
+  </fieldset>
+  <section id="launch-windows" class="launch-windows" aria-label="Available journeys" aria-live="polite" hidden>
+    <div id="launch-window-list" class="launch-window-list"></div>
+  </section>
+</section>

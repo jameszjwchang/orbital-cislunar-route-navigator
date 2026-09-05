@@ -35,7 +35,7 @@ const assumptions: Assumption[] = [
   {
     title: "Not an operational rendezvous",
     detail:
-      "The ascent is educational, not SpaceX flight software. Max-Q and the selected payload-acceleration cap use idealized throttle commands, and any exceedance caused by modeled minimum throttle is reported. The standard and reduced-load choices are model presets, not operational Falcon 9 profiles. Transfer-burn steering uses constant inertial directions rather than operational guidance. The route omits winds and weather, attitude dynamics, structural flex, engine transients, range safety, detailed aerodynamics, navigation uncertainty, collision avoidance, close-range proximity operations, and docking."
+      "The ascent is educational, not SpaceX flight software. Max-Q and the selected payload-acceleration cap use idealized throttle commands. Pressure-target exceedances are reported, but the reactive Max-Q controller does not guarantee the target or diagnose minimum throttle as the cause. The standard and reduced-load choices are model presets, not operational Falcon 9 profiles. Transfer-burn steering uses constant inertial directions rather than operational guidance. The route omits winds and weather, attitude dynamics, structural flex, engine transients, range safety, detailed aerodynamics, navigation uncertainty, collision avoidance, close-range proximity operations, and docking."
   },
   {
     title: "Moon route is still a mock",

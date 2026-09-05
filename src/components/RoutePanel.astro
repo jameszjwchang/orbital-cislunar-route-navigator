@@ -1,340 +1,60 @@
 ---
 import { SPACEPORTS } from "@/lib/orbital/spaceports";
 import { DEFAULT_FALCON_9_PARAMETERS as f9 } from "@/lib/orbital/launchVehicles";
-import { DEFAULT_TRANSFER_VEHICLE_PARAMETERS as transferVehicle } from "@/lib/orbital/transferVehicles";
-import { getTargetOptionsForRouteType } from "@/lib/orbital/routePlanner";
-
+import { DESTINATIONS, ROCKET_MODELS, SPACECRAFT_MODELS } from "@/lib/navigationCatalog";
+import VehicleParameters from "./VehicleParameters.astro";
+import RouteChoices from "./RouteChoices.astro";
+import RouteDetails from "./RouteDetails.astro";
 const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
-const initialTargetOptions = getTargetOptionsForRouteType("earth-to-orbit");
 ---
-
-<aside class="control-panel route-panel" aria-label="Route navigator controls">
+<aside class="control-panel route-panel" aria-label="Route navigator">
   <header class="planner-header">
-    <div class="brand-row">
-      <div class="brand-lockup" aria-label="Orbital route navigation">
-        <span class="brand-mark" aria-hidden="true">O</span>
-        <span>
-          <strong>ORBITAL</strong>
-          <small>ROUTE NAVIGATION</small>
-        </span>
-      </div>
-      <a class="about-link" href={aboutUrl}>Mission brief <span aria-hidden="true">↗</span></a>
-    </div>
-
+    <div class="brand-row"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true">O</span><span><strong>ORBITAL</strong><small>ROUTE NAVIGATION</small></span></div><a class="about-link" href={aboutUrl}>Mission brief ↗</a></div>
+    <button type="button" class="sheet-toggle" aria-expanded="true" aria-controls="navigator-body">Minimize planner</button>
+    <nav class="navigator-tabs" aria-label="Journey navigation">
+      <button type="button" data-navigator-view="plan" aria-current="page" aria-controls="plan-view">Plan</button>
+      <button type="button" data-navigator-view="routes" aria-controls="routes-view" disabled aria-describedby="selection-hint">Routes</button>
+      <button type="button" data-navigator-view="details" aria-controls="details-view" disabled aria-describedby="selection-hint">Details</button>
+    </nav>
   </header>
-
-  <section class="view-controls" aria-labelledby="view-controls-title">
-    <h2 id="view-controls-title">View controls</h2>
-    <div class="camera-actions" aria-label="Camera focus">
-      <button type="button" data-cesium-action="focus-earth" aria-pressed="true">Focus Earth</button>
-      <button type="button" data-cesium-action="focus-iss" aria-pressed="false" disabled>Focus ISS</button>
-      <button type="button" data-cesium-action="focus-moon" aria-pressed="false">Focus Moon</button>
-      <button type="button" data-cesium-action="show-full-route" disabled>Show Full Route</button>
+  <div id="navigator-body">
+    <p id="selection-hint" class="muted-copy selection-hint">Select a journey to unlock Routes and Details.</p>
+    <p id="planner-notice" class="planner-notice" role="status" aria-live="polite" hidden></p>
+    <div id="plan-view" data-navigator-panel="plan">
+      <form class="route-form" aria-label="Plan a trip">
+        <div class="trip-endpoints">
+          <label class="field-group" for="launch-site"><span>From</span><select id="launch-site" name="launchSiteId">{SPACEPORTS.map(site => <option value={site.id} selected={site.id === "kennedy-space-center"}>{site.name}</option>)}</select></label>
+          <label class="field-group" for="target"><span>To</span><select id="target" name="targetId">
+            {Array.from(new Set(DESTINATIONS.map(d => d.group))).map(group => <optgroup label={group}>{DESTINATIONS.filter(d => d.group === group).map(d => <option value={d.id} selected={d.id === "iss"}>{d.name}{d.status === "unavailable" ? " · Not implemented" : d.status === "conceptual" ? " · Preview" : ""}</option>)}</optgroup>)}
+          </select></label>
+        </div>
+        <p id="destination-status" class="destination-status">Calculated educational model. Ends at a modeled intercept; docking is excluded.</p>
+        <div id="departure-options">
+          <label class="checkbox-field" for="auto-launch-window"><input id="auto-launch-window" type="checkbox" checked /><span>Find launch times in the next 72 hours</span></label>
+          <label class="field-group manual-departure" for="launch-time" hidden><span>Launch time (UTC)</span><input id="launch-time" name="launchTime" type="datetime-local" step="1" required disabled /><small class="field-hint">Entered in UTC, regardless of your device time zone.</small></label>
+        </div>
+        <details class="vehicle-picker disclosure" id="vehicle-setup">
+          <summary><span>Vehicle</span><strong id="vehicle-summary">{ROCKET_MODELS[0].name}</strong><span class="change-label">Change</span></summary>
+          <div class="disclosure-body">
+            <label class="field-group" for="launch-vehicle"><span>Launch rocket</span><select id="launch-vehicle">{ROCKET_MODELS.map(model => <option value={model.id}>{model.name}</option>)}</select></label>
+            <small class="field-hint">{ROCKET_MODELS.length} rocket model available</small>
+            <label class="field-group" for="transfer-vehicle"><span>Spacecraft after launch</span><select id="transfer-vehicle">{SPACECRAFT_MODELS.map(model => <option value={model.id}>{model.name}</option>)}</select></label>
+            <p class="muted-copy">The rocket reaches orbit. The spacecraft then performs the transfer. This spacecraft model does not represent a named flight vehicle.</p>
+            <p class="muted-copy">Launch-site geometry is modeled; pad infrastructure and operational compatibility are not verified.</p>
+          </div>
+        </details>
+        <details class="disclosure" id="trip-options"><summary>Trip options</summary><div class="disclosure-body">
+          <label class="field-group" for="payload-mass"><span>Spacecraft launch mass (kg)</span><input id="payload-mass" type="number" min="1" step="any" value={f9.payloadMassKilograms} /><small class="field-hint">Includes onboard spacecraft propellant.</small></label>
+          <label class="field-group" for="parking-altitude"><span>Parking orbit altitude (km)</span><input id="parking-altitude" type="number" min="185" max="1000" step="any" value={f9.targetParkingAltitudeMeters / 1000} /></label>
+          <label class="field-group" for="ascent-load-profile"><span>Ascent loads</span><select id="ascent-load-profile"><option value="standard">Standard · 4.0 g cap</option><option value="reduced-load">Reduced load · 3.5 g cap</option><option value="custom">Custom cap</option></select><small class="field-hint">Educational throttle presets, not operational launch profiles.</small></label>
+          <VehicleParameters />
+        </div></details>
+        <button class="calculate-button" type="submit"><span class="calculate-button-label" aria-live="polite">Find routes</span><span class="button-arrow" aria-hidden="true">→</span></button>
+      </form>
+      <div id="plan-choices-host"><RouteChoices /></div>
     </div>
-  </section>
-
-  <form class="route-form" aria-label="Route controls">
-    <p class="form-section-label"><span>01</span> Mission architecture</p>
-
-    <label class="field-group" for="route-type">
-      <span>Route type</span>
-      <select id="route-type" name="routeType">
-        <option value="earth-to-orbit" selected>Earth to Orbit</option>
-        <option value="earth-to-moon">Earth to Moon</option>
-      </select>
-    </label>
-
-    <label class="field-group" for="launch-site">
-      <span>Launch site</span>
-      <select id="launch-site" name="launchSiteId">
-        {
-          SPACEPORTS.map((spaceport) => (
-            <option value={spaceport.id} selected={spaceport.id === "kennedy-space-center"}>
-              {spaceport.name}
-            </option>
-          ))
-        }
-      </select>
-    </label>
-
-    <label class="field-group" for="target">
-      <span>Target</span>
-      <select id="target" name="targetId">
-        {
-          initialTargetOptions.map((target) => (
-            <option value={target.id} selected>{target.name}</option>
-          ))
-        }
-      </select>
-    </label>
-
-    <label class="field-group" for="launch-vehicle">
-      <span>Launch vehicle</span>
-      <select id="launch-vehicle" name="launchVehicle">
-        <option value="falcon-9-block-5" selected>Falcon 9 Block 5</option>
-      </select>
-    </label>
-
-    <p class="form-section-label"><span>02</span> Launch conditions</p>
-
-    <label class="field-group" for="launch-time">
-      <span>Launch time</span>
-      <input
-        id="launch-time"
-        name="launchTime"
-        type="text"
-        placeholder="YYYY-MM-DD HH:mm:ss UTC"
-        pattern="[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} UTC"
-        title="Use YYYY-MM-DD HH:mm:ss UTC"
-        aria-describedby="launch-time-format"
-        autocomplete="off"
-        spellcheck="false"
-        required
-      />
-      <small class="field-hint" id="launch-time-format">Format: YYYY-MM-DD HH:mm:ss UTC</small>
-    </label>
-
-    <label class="checkbox-field" for="auto-launch-window">
-      <input id="auto-launch-window" type="checkbox" checked />
-      <span>Use ranked ISS launch profiles</span>
-    </label>
-
-    <div class="parameter-grid">
-      <label class="field-group" for="payload-mass">
-        <span>Payload / spacecraft wet mass (kg)</span>
-        <input id="payload-mass" type="number" min="1" step="any" value={f9.payloadMassKilograms} />
-      </label>
-      <label class="field-group" for="parking-altitude">
-        <span>Parking altitude (km)</span>
-        <input id="parking-altitude" type="number" min="185" max="1000" step="any" value={f9.targetParkingAltitudeMeters / 1000} />
-      </label>
-      <label class="field-group" for="ascent-load-profile">
-        <span>Ascent load preset</span>
-        <select id="ascent-load-profile">
-          <option value="standard" selected>Standard model — 4.0 g cap</option>
-          <option value="reduced-load">Reduced load — 3.5 g cap</option>
-          <option value="custom">Custom cap</option>
-        </select>
-        <small class="field-hint">Educational throttle presets, not operational Falcon 9 profiles.</small>
-      </label>
-    </div>
-
-    <p class="form-section-label"><span>03</span> Vehicle model</p>
-
-    <details class="advanced-parameters">
-      <summary>Vehicle and physics parameters</summary>
-      <p>Public SpaceX values are marked published. Launch estimates and the generic orbital transfer vehicle remain editable.</p>
-      <div class="parameter-grid">
-        <label class="field-group" for="stage1-propellant">
-          <span>Stage 1 propellant (kg, estimated)</span>
-          <input id="stage1-propellant" type="number" min="1" step="any" value={f9.stage1.propellantMassKilograms} />
-        </label>
-        <label class="field-group" for="stage1-dry-mass">
-          <span>Stage 1 dry (kg, estimated)</span>
-          <input id="stage1-dry-mass" type="number" min="1" step="any" value={f9.stage1.dryMassKilograms} />
-        </label>
-        <label class="field-group" for="stage2-propellant">
-          <span>Stage 2 propellant (kg, estimated)</span>
-          <input id="stage2-propellant" type="number" min="1" step="any" value={f9.stage2.propellantMassKilograms} />
-        </label>
-        <label class="field-group" for="stage2-dry-mass">
-          <span>Stage 2 dry (kg, estimated)</span>
-          <input id="stage2-dry-mass" type="number" min="1" step="any" value={f9.stage2.dryMassKilograms} />
-        </label>
-        <label class="field-group" for="fairing-mass">
-          <span>Fairing mass (kg, estimated)</span>
-          <input id="fairing-mass" type="number" min="1" step="any" value={f9.fairingMassKilograms} />
-        </label>
-        <label class="field-group" for="reference-area">
-          <span>Reference area (m²)</span>
-          <input id="reference-area" type="number" min="0.1" step="any" value={f9.referenceAreaSquareMeters.toFixed(2)} />
-        </label>
-        <label class="field-group" for="drag-coefficient">
-          <span>Drag coefficient</span>
-          <input id="drag-coefficient" type="number" min="0.01" step="any" value={f9.dragCoefficient} />
-        </label>
-        <label class="field-group" for="max-acceleration">
-          <span>Payload acceleration cap (g)</span>
-          <input id="max-acceleration" type="number" min="1" step="any" value={f9.maximumProperAccelerationG} />
-          <small class="field-hint">The idealized controller tries to hold this cap; matching it is expected.</small>
-        </label>
-        <label class="field-group" for="max-dynamic-pressure">
-          <span>Max-Q target (kPa)</span>
-          <input id="max-dynamic-pressure" type="number" min="1" step="any" value={f9.maximumDynamicPressurePascals / 1000} />
-        </label>
-        <label class="field-group" for="integration-step">
-          <span>Integrator step (s)</span>
-          <input id="integration-step" type="number" min="0.025" max="0.1" step="any" value={f9.integrationTimeStepSeconds} />
-        </label>
-        <label class="field-group" for="stage1-thrust">
-          <span>Stage 1 sea-level thrust (kN, published)</span>
-          <input id="stage1-thrust" type="number" min="1" step="any" value={f9.stage1.thrustSeaLevelNewtons / 1000} />
-        </label>
-        <label class="field-group" for="stage1-isp">
-          <span>Stage 1 sea-level Isp (s, estimated)</span>
-          <input id="stage1-isp" type="number" min="1" step="any" value={f9.stage1.specificImpulseSeaLevelSeconds} />
-        </label>
-        <label class="field-group" for="stage2-thrust">
-          <span>Stage 2 vacuum thrust (kN, published)</span>
-          <input id="stage2-thrust" type="number" min="1" step="any" value={f9.stage2.thrustVacuumNewtons / 1000} />
-        </label>
-        <label class="field-group" for="stage2-isp">
-          <span>Stage 2 vacuum Isp (s, estimated)</span>
-          <input id="stage2-isp" type="number" min="1" step="any" value={f9.stage2.specificImpulseVacuumSeconds} />
-        </label>
-        <label class="field-group" for="transfer-propellant">
-          <span>Orbital propellant (kg, generic)</span>
-          <input id="transfer-propellant" type="number" min="1" step="any" value={transferVehicle.propellantMassKilograms} />
-        </label>
-        <label class="field-group" for="transfer-thrust">
-          <span>Orbital engine thrust (kN, generic)</span>
-          <input id="transfer-thrust" type="number" min="0.001" step="any" value={transferVehicle.thrustNewtons / 1_000} />
-        </label>
-        <label class="field-group" for="transfer-isp">
-          <span>Orbital engine Isp (s, generic)</span>
-          <input id="transfer-isp" type="number" min="1" step="any" value={transferVehicle.specificImpulseSeconds} />
-        </label>
-        <label class="field-group" for="transfer-max-acceleration">
-          <span>Transfer acceleration cap (g)</span>
-          <input id="transfer-max-acceleration" type="number" min="0.001" step="any" value={transferVehicle.maximumProperAccelerationG} />
-        </label>
-        <label class="field-group" for="transfer-integration-step">
-          <span>Transfer integrator step (s)</span>
-          <input id="transfer-integration-step" type="number" min="0.05" max="1" step="any" value={transferVehicle.integrationTimeStepSeconds} />
-        </label>
-      </div>
-    </details>
-
-    <button class="calculate-button" type="submit">
-      <span class="calculate-button-label" aria-live="polite">Calculate launch</span>
-      <span class="button-arrow" aria-hidden="true">→</span>
-    </button>
-  </form>
-
-  <fieldset class="profile-mode-selector" id="rendezvous-profile-mode" hidden>
-    <legend>
-      <span>Rendezvous objective</span>
-      <small>Top 3 within 72 h</small>
-    </legend>
-    <div class="profile-mode-options">
-      <label>
-        <input type="radio" name="rendezvousProfileMode" value="fastest" />
-        <span>Fastest rendezvous</span>
-      </label>
-      <label>
-        <input type="radio" name="rendezvousProfileMode" value="balanced" checked />
-        <span>Balanced operational</span>
-      </label>
-      <label>
-        <input type="radio" name="rendezvousProfileMode" value="minimum-fuel" />
-        <span>Minimum fuel</span>
-      </label>
-    </div>
-  </fieldset>
-
-  <section
-    id="launch-windows"
-    class="launch-windows"
-    aria-label="Ranked launch profiles"
-    aria-live="polite"
-    hidden
-  >
-    <div id="launch-window-list" class="launch-window-list"></div>
-  </section>
-
-  <section class="iss-tracking" aria-label="ISS modeled position and orbital-data status">
-    <div class="iss-tracking-heading">
-      <span><i aria-hidden="true"></i> ISS position estimate</span>
-      <strong id="iss-model-time">Loading estimate…</strong>
-    </div>
-    <div class="iss-tracking-details">
-      <span>Data source</span>
-      <strong id="iss-source-status">Loading CelesTrak snapshot…</strong>
-      <span>Method</span>
-      <strong>Local SGP4 propagation · not live telemetry</strong>
-      <span>Network</span>
-      <strong id="iss-network-status" data-network-state="unknown" role="status" aria-live="polite">Checking…</strong>
-    </div>
-    <div class="iss-tracking-legend" aria-hidden="true">
-      <span><i class="past-track"></i> Modeled past 30 min</span>
-      <span><i class="future-track"></i> Projected 30 min</span>
-    </div>
-  </section>
-
-  <section
-    id="route-output"
-    class="route-output"
-    aria-label="Route output"
-    aria-live="polite"
-    hidden
-  >
-    <div class="result-metric">
-      <span>Route status</span>
-      <strong id="route-status">Loading current ISS orbital data...</strong>
-    </div>
-    <div class="result-metric">
-      <span id="departure-time-label">Route epoch</span>
-      <strong id="departure-time">--</strong>
-    </div>
-    <div class="result-metric">
-      <span id="travel-time-label">Modeled route duration</span>
-      <strong id="estimated-travel-time">--</strong>
-    </div>
-    <div class="result-metric" data-route-metric="launch">
-      <span>Initial liftoff thrust / weight</span>
-      <strong id="liftoff-margin">--</strong>
-    </div>
-    <div class="result-metric" data-route-metric="launch">
-      <span>Ground-to-orbit result</span>
-      <strong id="launch-result">--</strong>
-    </div>
-    <div class="result-metric" data-route-metric="launch">
-      <span>Insertion orbit</span>
-      <strong id="insertion-orbit">--</strong>
-    </div>
-    <div class="result-metric" data-route-metric="launch">
-      <span>Ascent propellant capacity / used / remaining</span>
-      <strong id="propellant-use">--</strong>
-    </div>
-    <div class="result-metric" data-route-metric="launch">
-      <span>Peak ascent load / cap activity / peak Q / atmospheric Mach</span>
-      <strong id="ascent-environment">--</strong>
-    </div>
-    <div class="result-metric" data-route-metric="transfer">
-      <span>Transfer wet mass / propellant used / remaining</span>
-      <strong id="transfer-propellant-use">--</strong>
-    </div>
-    <div class="result-metric" data-route-metric="transfer">
-      <span>Finite departure burn / matching burn / peak transfer load</span>
-      <strong id="transfer-burns">--</strong>
-    </div>
-    <div class="result-metric">
-      <span id="delta-v-label">Modeled delta-v</span>
-      <strong id="delta-v">--</strong>
-    </div>
-    <div class="result-metric">
-      <span id="route-distance-label">Modeled path length</span>
-      <strong id="route-distance">--</strong>
-    </div>
-    <div class="result-metric" data-route-metric="iss">
-      <span id="target-altitude-label">ISS geodetic altitude at route epoch</span>
-      <strong id="target-altitude">--</strong>
-    </div>
-    <div class="result-metric" data-route-metric="iss">
-      <span id="target-speed-label">ISS speed at route epoch</span>
-      <strong id="target-speed">--</strong>
-    </div>
-    <div class="result-metric" data-route-metric="iss">
-      <span>ISS orbital-data epoch</span>
-      <strong id="target-data-age">--</strong>
-    </div>
-    <div class="result-metric">
-      <span>Model type</span>
-      <strong id="model-type">--</strong>
-    </div>
-    <div class="result-metric">
-      <span>Model boundary</span>
-      <strong id="assumption-level">Educational launch simulation; docking is excluded</strong>
-    </div>
-  </section>
+    <div id="routes-view" data-navigator-panel="routes" hidden><div class="trip-summary"><strong data-trip-summary></strong><p class="muted-copy" data-vehicle-summary></p><button type="button" data-edit-trip>Edit trip</button></div><div id="routes-choices-host"></div></div>
+    <div id="details-view" data-navigator-panel="details" hidden><div class="trip-summary"><strong data-trip-summary></strong><button type="button" data-edit-trip>Edit trip</button></div><RouteDetails /></div>
+    <footer class="planner-footer"><p class="muted-copy">Educational route planner</p></footer>
+  </div>
 </aside>

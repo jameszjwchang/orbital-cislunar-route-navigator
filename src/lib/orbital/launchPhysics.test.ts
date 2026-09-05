@@ -139,7 +139,9 @@ describe("Falcon 9 educational ascent", () => {
         result.summary.dynamicPressureTargetPascals
     );
     if (result.summary.dynamicPressureTargetExceeded) {
-      expect(result.summary.warning).toMatch(/Max-Q throttle target was exceeded/);
+      expect(result.summary.warning).toMatch(/Max-Q target exceeded/);
+      expect(result.summary.warning).toContain("reactive throttle controller");
+      expect(result.summary.warning).not.toContain("because the modeled engine minimum throttle could not hold it");
     }
     expect(result.leg.metrics.ascentDeliveredMetersPerSecond).toBeGreaterThan(8_000);
     expect(result.leg.metrics.ascentDeliveredMetersPerSecond).toBeLessThan(12_000);

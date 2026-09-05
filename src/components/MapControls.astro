@@ -1,0 +1,19 @@
+---
+import TrackingStatus from "./TrackingStatus.astro";
+---
+<nav class="map-controls" aria-label="Map controls">
+  <details class="map-menu"><summary>Focus</summary><div class="map-menu-content">
+    <button type="button" data-cesium-action="focus-departure">Departure site</button>
+    <button type="button" data-cesium-action="focus-destination" disabled>Destination</button>
+    <button type="button" data-cesium-action="focus-earth" aria-pressed="true">Earth overview</button>
+  </div></details>
+  <details class="map-menu"><summary>Explore</summary><div class="map-menu-content">
+    <button type="button" data-cesium-action="focus-iss" aria-pressed="false" disabled>ISS</button>
+    <button type="button" data-cesium-action="focus-moon" aria-pressed="false">Moon</button>
+  </div></details>
+  <details class="map-menu"><summary>Layers</summary><div class="map-menu-content">
+    <label class="checkbox-field"><input type="checkbox" id="layer-sites" checked />Launch sites</label>
+    <label class="checkbox-field"><input type="checkbox" id="layer-tracks" checked />ISS orbit trails</label>
+  </div></details>
+  <details class="map-menu iss-menu"><summary>ISS</summary><div class="map-menu-content iss-menu-content"><TrackingStatus /></div></details>
+</nav>

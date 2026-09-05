@@ -2,6 +2,7 @@
 import AssumptionsPanel from "@/components/AssumptionsPanel.astro";
 import CesiumGlobe from "@/components/CesiumGlobe.astro";
 import PerformancePanel from "@/components/PerformancePanel.astro";
+import MapControls from "@/components/MapControls.astro";
 import RoutePanel from "@/components/RoutePanel.astro";
 import "@/styles/global.css";
 ---
@@ -20,6 +21,7 @@ import "@/styles/global.css";
 
       <div class="interface-layer">
         <RoutePanel />
+      <MapControls />
         <AssumptionsPanel />
         <PerformancePanel />
 

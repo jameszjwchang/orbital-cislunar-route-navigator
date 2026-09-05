@@ -1,0 +1,82 @@
+<section id="route-output" class="route-output" aria-label="Selected route details" hidden>
+<div class="journey-heading"><p class="eyebrow">Selected journey</p><h2 id="journey-duration">—</h2><p id="journey-arrival"></p><p id="journey-boundary" class="muted-copy"></p></div>
+<details id="journey-advisory" class="ascent-advisory" hidden><summary id="journey-advisory-title"></summary><p id="journey-advisory-detail"></p><p>Max-Q is peak dynamic pressure during ascent: an aerodynamic load indicator. Flight loads and orbit below contains the full measurements.</p></details>
+<ol id="journey-stages" class="journey-stages" aria-label="Journey stages"></ol>
+<details class="metric-disclosure"><summary>Timing and path</summary>
+    <div class="result-metric">
+      <span id="departure-time-label">Route epoch</span>
+      <strong id="departure-time">--</strong>
+    </div>
+    <div class="result-metric">
+      <span id="travel-time-label">Modeled route duration</span>
+      <strong id="estimated-travel-time">--</strong>
+    </div>
+    <div class="result-metric">
+      <span id="route-distance-label">Modeled path length</span>
+      <strong id="route-distance">--</strong>
+    </div>
+</details>
+<details class="metric-disclosure" data-calculated-details><summary>Propellant and maneuvers</summary>
+<p class="muted-copy">Launch and spacecraft propellant are accounted for separately. Delta-v (Δv) is velocity change delivered during maneuvers.</p>
+    <div class="result-metric" data-route-metric="launch">
+      <span>Ascent propellant capacity / used / remaining</span>
+      <strong id="propellant-use">--</strong>
+    </div>
+    <div class="result-metric" data-route-metric="transfer">
+      <span>Transfer wet mass / propellant used / remaining</span>
+      <strong id="transfer-propellant-use">--</strong>
+    </div>
+    <div class="result-metric" data-route-metric="transfer">
+      <span>Finite departure burn / matching burn / peak transfer load</span>
+      <strong id="transfer-burns">--</strong>
+    </div>
+    <div class="result-metric">
+      <span id="delta-v-label">Modeled delta-v</span>
+      <strong id="delta-v">--</strong>
+    </div>
+</details>
+<details class="metric-disclosure" data-calculated-details><summary>Flight loads and orbit</summary>
+    <div class="result-metric" data-route-metric="launch">
+      <span>Initial liftoff thrust / weight</span>
+      <strong id="liftoff-margin">--</strong>
+    </div>
+    <div class="result-metric" data-route-metric="launch">
+      <span>Ground-to-orbit result</span>
+      <strong id="launch-result">--</strong>
+    </div>
+    <div class="result-metric" data-route-metric="launch">
+      <span>Insertion orbit</span>
+      <strong id="insertion-orbit">--</strong>
+    </div>
+    <div class="result-metric" data-route-metric="launch">
+      <span>Peak ascent load / cap activity / peak Q / atmospheric Mach</span>
+      <strong id="ascent-environment">--</strong>
+    </div>
+</details>
+<details class="metric-disclosure"><summary>Data and model limits</summary>
+    <div class="result-metric">
+      <span>Route status</span>
+      <strong id="route-status">Loading current ISS orbital data...</strong>
+    </div>
+    <div class="result-metric" data-route-metric="iss">
+      <span id="target-altitude-label">ISS geodetic altitude at route epoch</span>
+      <strong id="target-altitude">--</strong>
+    </div>
+    <div class="result-metric" data-route-metric="iss">
+      <span id="target-speed-label">ISS speed at route epoch</span>
+      <strong id="target-speed">--</strong>
+    </div>
+    <div class="result-metric" data-route-metric="iss">
+      <span>ISS orbital-data epoch</span>
+      <strong id="target-data-age">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>Model type</span>
+      <strong id="model-type">--</strong>
+    </div>
+    <div class="result-metric">
+      <span>Model boundary</span>
+      <strong id="assumption-level">Educational launch simulation; docking is excluded</strong>
+    </div>
+</details>
+</section>

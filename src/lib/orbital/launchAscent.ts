@@ -375,7 +375,7 @@ export function simulateLaunchAscent(
       ? `The ${parameters.maximumProperAccelerationG.toFixed(2)} g acceleration cap was exceeded because the modeled engine minimum throttle could not hold it; peak proper acceleration reached ${peakProperAccelerationG.toFixed(2)} g.`
       : null,
     dynamicPressureTargetExceeded
-      ? `The ${parameters.maximumDynamicPressurePascals.toFixed(0)} Pa Max-Q throttle target was exceeded because the modeled engine minimum throttle could not hold it; peak dynamic pressure reached ${peakDynamicPressure.toFixed(0)} Pa.`
+      ? `Max-Q target exceeded: ${(peakDynamicPressure / 1000).toFixed(1)} kPa peak versus a ${(parameters.maximumDynamicPressurePascals / 1000).toFixed(1)} kPa target. The simplified reactive throttle controller does not guarantee this pressure target; this result does not identify minimum throttle as the cause.`
       : null
   ].filter((warning): warning is string => warning !== null);
   const summary: LaunchSimulationSummary = {
@@ -816,6 +816,8 @@ function getThrottleCommand(
 ): { throttle: number; accelerationLimitActive: boolean } {
   const accelerationLimit =
     (parameters.maximumProperAccelerationG * STANDARD_GRAVITY * mass) / thrust;
+  // This reactive ratio reduces thrust only above the target. It is not a
+  // predictive pressure limiter, and overshoot alone cannot establish its cause.
   const qLimit = dynamicPressure > parameters.maximumDynamicPressurePascals * 0.9
     ? parameters.maximumDynamicPressurePascals / dynamicPressure
     : 1;

@@ -57,15 +57,9 @@ import {
   formatDateTimeUtc,
   parseUtcDateTimeInput
 } from "@/lib/dateTime";
-import {
-  getDefaultTargetForRouteType,
-  getRoute,
-  getTargetOptionsForRouteType,
-  isRendezvousProfileMode,
-  isRouteType,
-  isTargetAvailableForRouteType,
-  isTargetId
-} from "@/lib/orbital/routePlanner";
+import { getRoute, isRendezvousProfileMode } from "@/lib/orbital/routePlanner";
+import { getDestination, getDestinationSolver, isVehicleCompatible, ROCKET_MODELS, SPACECRAFT_MODELS } from "@/lib/navigationCatalog";
+import { transitionNavigator, type NavigatorState, type NavigatorEvent, type NavigatorView } from "@/lib/navigatorState";
 import type {
   LaunchProfileRankings,
   LaunchSite,
@@ -126,7 +120,6 @@ const IMAGERY_ALPHA_EPSILON = 0.01;
 const MOON_ROUTE_CONTROL_DISTANCE_RATIO = 0.42;
 const MOON_ROUTE_SIDE_OFFSET_RATIO = 0.18;
 const MOON_ROUTE_UP_OFFSET_RATIO = 0.12;
-const FULL_ROUTE_SIDEBAR_COMPENSATION_RATIO = 0.35;
 const PERFORMANCE_UPDATE_INTERVAL_MS = 500;
 const PERFORMANCE_SAMPLE_COUNT = 240;
 const GPU_TIMER_SAMPLE_STRIDE = 4;
@@ -161,6 +154,8 @@ const ROUTE_CHEVRON_LIFT_METERS = 8_000;
 const ROUTE_CHEVRON_WIDTH = 8;
 
 let activeRoute: RouteResult | null = null;
+let candidateRoute: RouteResult | null = null;
+let navigatorState: NavigatorState = { view: "plan", selected: false };
 let launchProfileRankings: LaunchProfileRankings | null = null;
 let liveIssEntity: Entity | null = null;
 let selectedLaunchWindowIso: string | null = null;
@@ -962,8 +957,114 @@ function createLaunchSiteMarkers(viewer: Viewer): Map<string, Entity> {
   return markers;
 }
 
+function updateNavigator(event: NavigatorEvent): void {
+  navigatorState = transitionNavigator(navigatorState, event);
+  const { view, selected } = navigatorState;
+  document.querySelectorAll<HTMLButtonElement>("[data-navigator-view]").forEach(button => {
+    button.disabled = button.dataset.navigatorView !== "plan" && !selected;
+    if (button.dataset.navigatorView === view) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  document.querySelectorAll<HTMLElement>("[data-navigator-panel]").forEach(panel => { panel.hidden = panel.dataset.navigatorPanel !== view; });
+  const choices = document.getElementById("route-choices");
+  const host = document.getElementById(selected ? "routes-choices-host" : "plan-choices-host");
+  if (choices && host && choices.parentElement !== host) host.append(choices);
+  const hint = document.getElementById("selection-hint");
+  if (hint) hint.hidden = selected;
+  if (event.type === "select" || event.type === "navigate") document.querySelector(".route-panel")?.scrollTo({ top: 0 });
+}
+
+function setPlannerNotice(message: string, error = false): void {
+  const notice = document.getElementById("planner-notice");
+  if (!notice) return;
+  notice.textContent = message;
+  notice.hidden = !message;
+  notice.dataset.error = String(error);
+  notice.setAttribute("role", error ? "alert" : "status");
+}
+
+function updateDestinationUI(): void {
+  const destination = getDestination(getSelect("target")?.value ?? "iss");
+  const status = document.getElementById("destination-status");
+  if (status) {
+    status.textContent = destination?.description ?? "Choose a destination.";
+    status.dataset.status = destination?.status ?? "unavailable";
+  }
+  const numerical = destination?.status === "calculated";
+  for (const id of ["departure-options", "vehicle-setup", "trip-options"]) {
+    const panel = document.getElementById(id);
+    if (!panel) continue;
+    panel.hidden = !numerical;
+    panel.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select").forEach(input => { input.disabled = !numerical; });
+  }
+  const time = document.getElementById("launch-time") as HTMLInputElement | null;
+  if (time) {
+    if (!time.value) time.value = new Date().toISOString().slice(0, 19);
+    time.disabled = !numerical || readAutoLaunchWindow();
+  }
+  const focus = document.querySelector<HTMLButtonElement>('[data-cesium-action="focus-destination"]');
+  if (focus) {
+    focus.disabled = !(destination?.group === "Moon" || (destination?.id === "iss" && liveIssEntity));
+    focus.textContent = destination?.group === "Moon" ? "Moon" : destination?.id === "iss" ? "ISS" : "Destination unavailable";
+  }
+  setCalculateButtonLoading(false);
+}
+
+function formatTripDate(value: string): string {
+  return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", hour12: false }).format(new Date(value)) + " UTC";
+}
+
+function updateJourney(route: RouteResult): void {
+  const conceptual = route.routeType === "earth-to-moon";
+  document.querySelectorAll<HTMLElement>("[data-calculated-details]").forEach(element => { element.hidden = conceptual; });
+  document.querySelectorAll<HTMLElement>("[data-trip-summary]").forEach(element => { element.textContent = `${getSpaceportById(route.launchSiteId).name} → ${route.targetName}`; });
+  const rocketName = ROCKET_MODELS.find(model => model.id === getSelect("launch-vehicle")?.value)?.name ?? "Launch rocket";
+  const spacecraftName = SPACECRAFT_MODELS.find(model => model.id === getSelect("transfer-vehicle")?.value)?.name ?? "Orbital spacecraft";
+  document.querySelectorAll<HTMLElement>("[data-vehicle-summary]").forEach(element => { element.textContent = conceptual ? "Conceptual visualization" : `${rocketName} + ${spacecraftName}`; });
+  setText("journey-duration", conceptual ? "Moon concept preview" : `${formatDuration(route.metrics.durationSeconds)} in flight`);
+  setText("journey-arrival", conceptual ? "Illustrative arc · No arrival estimate" : `Modeled intercept · ${formatTripDate(new Date(Date.parse(route.departureTimeIso) + route.metrics.durationSeconds * 1000).toISOString())}`);
+  setText("journey-boundary", conceptual ? "Lunar orbit insertion, surface routing, and landing are not modeled." : "Calculated educational model · Proximity operations and docking excluded");
+  const launch = route.launchSummary;
+  const advisory = document.getElementById("journey-advisory") as HTMLDetailsElement | null;
+  if (advisory) {
+    advisory.hidden = !launch?.warning;
+    advisory.open = false;
+  }
+  const advisoryTitle = launch?.dynamicPressureTargetExceeded
+    ? `Ascent advisory · Max-Q ${(launch.peakDynamicPressurePascals / 1000).toFixed(1)} / ${(launch.dynamicPressureTargetPascals / 1000).toFixed(1)} kPa target${launch.accelerationLimitExceeded ? " · Acceleration cap exceeded" : ""}`
+    : "Ascent advisory · Acceleration cap exceeded";
+  setText("journey-advisory-title", advisoryTitle);
+  setText("journey-advisory-detail", launch?.warning ?? "");
+  const stages = document.getElementById("journey-stages");
+  const labels: Record<string, [string, string]> = {
+    "launch-ascent": ["Launch", "Ascend from the selected site into parking orbit."],
+    "parking-orbit-coast": ["Wait in orbit", "Align the spacecraft’s timing with the ISS (phasing)."],
+    "parking-orbit": ["Parking orbit", "Prepare for departure."],
+    "transfer": ["Transfer", "Depart parking orbit and coast toward the ISS."],
+    "orbit-insertion": ["Match velocity", "Complete the modeled intercept. Docking is excluded."],
+    "lunar-transfer": ["Conceptual Moon arc", "Visualization geometry only; no flight solution."]
+  };
+  stages?.replaceChildren(...route.legs.map(leg => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.legId = leg.id;
+    button.setAttribute("aria-pressed", "false");
+    const [label, description] = labels[leg.type] ?? [leg.name, "Explore this portion of the journey."];
+    button.append(createTextElement("strong", conceptual ? label : `${label} · ${formatDuration(leg.metrics.durationSeconds)}`), createTextElement("span", description));
+    item.append(button);
+    return item;
+  }));
+}
+
+function focusDeparture(viewer: Viewer): void {
+  const site = getSelectedLaunchSite();
+  releaseFocus(viewer);
+  applyEarthZoomLimits(viewer);
+  viewer.camera.flyTo({ destination: Cartesian3.fromDegrees(site.longitudeDeg, site.latitudeDeg, 650_000), duration: 1.1 });
+}
+
 function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity>): void {
-  const routeTypeSelect = getSelect("route-type");
   const launchSiteSelect = getSelect("launch-site");
   const targetSelect = getSelect("target");
   const routeForm = document.querySelector<HTMLFormElement>(".route-form");
@@ -981,9 +1082,58 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
     launchTime.disabled = autoLaunchWindow?.checked ?? false;
   }
 
-  if (routeTypeSelect && targetSelect) {
-    updateTargetOptions(routeTypeSelect.value, targetSelect);
-  }
+  updateDestinationUI();
+  updateNavigator({ type: "invalidate" });
+  document.querySelectorAll<HTMLButtonElement>("[data-navigator-view]").forEach(button => {
+    button.addEventListener("click", () => updateNavigator({ type: "navigate", view: button.dataset.navigatorView as NavigatorView }));
+  });
+  document.querySelectorAll("[data-edit-trip]").forEach(button => button.addEventListener("click", () => updateNavigator({ type: "navigate", view: "plan" })));
+  document.querySelector(".sheet-toggle")?.addEventListener("click", event => {
+    const button = event.currentTarget as HTMLButtonElement;
+    const collapsed = document.querySelector(".route-panel")?.classList.toggle("is-collapsed");
+    button.setAttribute("aria-expanded", String(!collapsed));
+    button.textContent = collapsed ? "Open planner" : "Minimize planner";
+  });
+  routeForm?.addEventListener("invalid", event => {
+    const field = event.target as HTMLElement;
+    let parent = field.parentElement;
+    while (parent) { if (parent instanceof HTMLDetailsElement) parent.open = true; parent = parent.parentElement; }
+  }, true);
+
+  const applyPreset = (values: Record<string, number>) => {
+    for (const [id, value] of Object.entries(values)) {
+      const input = document.getElementById(id) as HTMLInputElement | null;
+      if (input) input.value = String(value);
+    }
+  };
+  getSelect("launch-vehicle")?.addEventListener("change", () => {
+    const model = ROCKET_MODELS.find(model => model.id === getSelect("launch-vehicle")?.value);
+    if (!model) return;
+    const parameters = model.parameters;
+    setText("vehicle-summary", model.name);
+    applyPreset({
+      "stage1-propellant": parameters.stage1.propellantMassKilograms,
+      "stage1-dry-mass": parameters.stage1.dryMassKilograms,
+      "stage2-propellant": parameters.stage2.propellantMassKilograms,
+      "stage2-dry-mass": parameters.stage2.dryMassKilograms,
+      "fairing-mass": parameters.fairingMassKilograms,
+      "reference-area": parameters.referenceAreaSquareMeters,
+      "drag-coefficient": parameters.dragCoefficient,
+      "max-acceleration": parameters.maximumProperAccelerationG,
+      "max-dynamic-pressure": parameters.maximumDynamicPressurePascals / 1000,
+      "integration-step": parameters.integrationTimeStepSeconds,
+      "stage1-thrust": parameters.stage1.thrustSeaLevelNewtons / 1000,
+      "stage1-isp": parameters.stage1.specificImpulseSeaLevelSeconds,
+      "stage2-thrust": parameters.stage2.thrustVacuumNewtons / 1000,
+      "stage2-isp": parameters.stage2.specificImpulseVacuumSeconds
+    });
+    if (ascentLoadProfile) ascentLoadProfile.value = "custom";
+  });
+  getSelect("transfer-vehicle")?.addEventListener("change", () => {
+    const parameters = SPACECRAFT_MODELS.find(model => model.id === getSelect("transfer-vehicle")?.value)?.parameters;
+    if (!parameters) return;
+    applyPreset({ "transfer-propellant": parameters.propellantMassKilograms, "transfer-thrust": parameters.thrustNewtons / 1000, "transfer-isp": parameters.specificImpulseSeconds, "transfer-max-acceleration": parameters.maximumProperAccelerationG, "transfer-integration-step": parameters.integrationTimeStepSeconds });
+  });
 
   ascentLoadProfile?.addEventListener("change", () => {
     if (!maximumAccelerationInput) return;
@@ -1006,14 +1156,15 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
     invalidateLaunchPlan(viewer);
   });
 
-  routeTypeSelect?.addEventListener("change", () => {
-    if (targetSelect) {
-      updateTargetOptions(routeTypeSelect.value, targetSelect);
-    }
+  targetSelect?.addEventListener("change", () => {
+    updateDestinationUI();
+    if (targetSelect.value.startsWith("lunar") || targetSelect.value === "moon") focusMoon(viewer);
+    else if (targetSelect.value === "iss" && liveIssEntity) focusIss(viewer);
   });
 
   launchSiteSelect?.addEventListener("change", () => {
     setSelectedMarker(launchMarkers, getSelectedLaunchSite().id);
+    focusDeparture(viewer);
   });
 
   routeForm?.addEventListener("submit", (event) => {
@@ -1021,12 +1172,15 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
     launchProfileRankings = null;
     clearSelectedLaunch(viewer);
     hideLaunchPlanningPanels();
+    setPlannerNotice("Searching for journeys…");
     void refreshLaunchSuggestions(viewer);
   });
 
   autoLaunchWindow?.addEventListener("change", (event) => {
     const input = event.currentTarget as HTMLInputElement;
     if (launchTime) launchTime.disabled = input.checked;
+    const field = document.querySelector<HTMLElement>(".manual-departure");
+    if (field) field.hidden = input.checked;
   });
 
   profileModeSelector?.addEventListener("change", (event) => {
@@ -1063,6 +1217,12 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
     button.addEventListener("click", () => {
       const action = button.dataset.cesiumAction;
 
+      if (action === "focus-departure") focusDeparture(viewer);
+      if (action === "focus-destination") {
+        if (getSelect("target")?.value === "iss") focusIss(viewer);
+        else focusMoon(viewer);
+      }
+      button.closest("details")?.removeAttribute("open");
       if (action === "focus-earth") {
         focusEarth(viewer);
       }
@@ -1075,14 +1235,38 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
         focusIss(viewer);
       }
 
-      if (action === "show-full-route") {
-        showFullRoute(viewer);
-      }
     });
   });
+  document.getElementById("journey-stages")?.addEventListener("click", event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-leg-id]");
+    const leg = activeRoute?.legs.find(leg => leg.id === button?.dataset.legId);
+    if (!leg || !activeRoute) return;
+    releaseFocus(viewer);
+    applyCislunarZoomLimits(viewer);
+    const points = getLegPositions(viewer, activeRoute, leg.trajectory);
+    if (points.length) viewer.camera.flyToBoundingSphere(BoundingSphere.fromPoints(points), { duration: 1.1, offset: new HeadingPitchRange(0, -Math.PI / 3, 0) });
+    document.querySelectorAll<HTMLButtonElement>("[data-leg-id]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+  });
+  const updateLayers = () => {
+    const sites = (document.getElementById("layer-sites") as HTMLInputElement).checked;
+    const tracks = (document.getElementById("layer-tracks") as HTMLInputElement).checked;
+    for (const entity of viewer.entities.values) {
+      if (entity.id.startsWith("launch-site-")) entity.show = sites;
+      if (entity.id.startsWith(ISS_PAST_TRAIL_ENTITY_PREFIX) || entity.id.startsWith(ISS_FUTURE_TRAIL_ENTITY_PREFIX) || entity.id === ISS_TRAVELED_TRAIL_ENTITY_ID || entity.id.startsWith(TARGET_ORBIT_ENTITY_PREFIX)) entity.show = tracks;
+    }
+  };
+  let layersDirty = true;
+  viewer.entities.collectionChanged.addEventListener(() => { layersDirty = true; });
+  viewer.scene.preRender.addEventListener(() => {
+    if (!layersDirty) return;
+    updateLayers();
+    layersDirty = false;
+  });
+  document.querySelectorAll("[id^=layer-]").forEach(input => input.addEventListener("change", () => { updateLayers(); viewer.scene.requestRender(); }));
+
 }
 
-async function refreshLaunchSuggestions(viewer: Viewer): Promise<void> {
+async function refreshLaunchSuggestions(_viewer: Viewer): Promise<void> {
   const refreshSequence = ++routeRefreshSequence;
   setCalculateButtonLoading(true);
   hideLaunchPlanningPanels();
@@ -1101,19 +1285,23 @@ async function refreshLaunchSuggestions(viewer: Viewer): Promise<void> {
     }
 
     setRendezvousProfileSelectorVisible(route.routeType === "earth-to-orbit");
+    candidateRoute = route;
     updateLaunchWindowOutput(route);
-
-    const firstLaunchWindow = document.querySelector<HTMLButtonElement>(
-      "#launch-window-list [data-launch-time]"
-    );
-    if (firstLaunchWindow && readAutoLaunchWindow()) {
-      selectedLaunchWindowIso = firstLaunchWindow.dataset.launchTime ?? null;
-      setSelectedLaunchWindowButton(firstLaunchWindow);
-      presentRoute(viewer, route);
+    if (route.launchSummary?.success === false || route.planningFailure) {
+      setPlannerNotice(route.planningFailure?.message ?? route.launchSummary?.warning ?? "No route found. Try a lower spacecraft mass or a different launch time.", true);
       return;
     }
+    if (!readAutoLaunchWindow() || route.routeType === "earth-to-moon") {
+      renderLaunchWindowButtons([{ id: route.id, departureTimeIso: route.departureTimeIso, launchAzimuthDegrees: 0, planeAlignmentErrorDegrees: 0, opportunity: "ascending-plane", profile: null }]);
+    }
+    if (readAutoLaunchWindow() && !route.launchWindows.some(window => window.profile !== null)) {
+      setPlannerNotice("No feasible journeys were found in the next 72 hours. Try another launch site or revise the trip options.", true);
+      return;
+    }
+    setPlannerNotice(route.routeType === "earth-to-moon" ? "Concept preview ready. Select it to explore the illustrative arc." : "");
+    const choices = document.getElementById("route-choices");
+    if (choices) choices.hidden = false;
 
-    presentRoute(viewer, route);
   } catch (error) {
     if (refreshSequence !== routeRefreshSequence) {
       return;
@@ -1121,6 +1309,7 @@ async function refreshLaunchSuggestions(viewer: Viewer): Promise<void> {
 
     console.error("Unable to calculate launch opportunities.", error);
     showLaunchWindowErrorState();
+    setPlannerNotice(error instanceof Error ? error.message : "Unable to find routes. Check the inputs and try again.", true);
   } finally {
     if (refreshSequence === routeRefreshSequence) {
       setCalculateButtonLoading(false);
@@ -1134,17 +1323,25 @@ function selectLaunchWindow(viewer: Viewer, button: HTMLButtonElement): void {
 
   selectedLaunchWindowIso = departureTimeIso;
   setSelectedLaunchWindowButton(button);
-  void refreshSelectedLaunch(viewer, departureTimeIso);
+  if (candidateRoute?.departureTimeIso === departureTimeIso && candidateRoute.rendezvousProfileMode === readRendezvousProfileMode()) {
+    presentRoute(viewer, candidateRoute);
+  } else {
+    void refreshSelectedLaunch(viewer, departureTimeIso);
+  }
 }
 
 async function refreshSelectedLaunch(viewer: Viewer, departureTimeIso: string): Promise<void> {
   const refreshSequence = ++routeRefreshSequence;
+  updateNavigator({ type: "invalidate" });
+  setPlannerNotice("Calculating the selected journey…");
   hideRouteOutput();
   activeRoute = null;
   removeRouteEntities(viewer);
-  setFullRouteButtonEnabled(false);
+
 
   try {
+    await waitForLoadingIndicatorPaint();
+    if (refreshSequence !== routeRefreshSequence) return;
     const route = await getConfiguredRoute({
       departureTimeIso,
       autoSelectLaunchWindow: false
@@ -1166,6 +1363,7 @@ async function refreshSelectedLaunch(viewer: Viewer, departureTimeIso: string): 
     selectedLaunchWindowIso = null;
     setSelectedLaunchWindowButton(null);
     console.error("Unable to calculate the selected launch profile.", error);
+    setPlannerNotice(error instanceof Error ? error.message : "Unable to calculate this journey. Select another route or edit the trip.", true);
   }
 }
 
@@ -1175,7 +1373,9 @@ function presentRoute(viewer: Viewer, route: RouteResult): void {
   showRouteOutput();
 
   if (route.launchSummary?.success === false || route.planningFailure !== null) {
-    setFullRouteButtonEnabled(false);
+    updateNavigator({ type: "invalidate" });
+    setPlannerNotice(route.planningFailure?.message ?? route.launchSummary?.warning ?? "This journey could not be completed. Edit the trip and try again.", true);
+
     if (route.planningFailure !== null) {
       drawRoute(viewer, route);
     }
@@ -1183,12 +1383,20 @@ function presentRoute(viewer: Viewer, route: RouteResult): void {
   }
 
   drawRoute(viewer, route);
-  setFullRouteButtonEnabled(true);
+
+  updateJourney(route);
+  updateNavigator({ type: "select" });
+  setPlannerNotice("");
 }
 
 function getConfiguredRoute(
   overrides: { departureTimeIso?: string; autoSelectLaunchWindow?: boolean } = {}
 ): Promise<RouteResult> {
+  const destinationId = getSelect("target")?.value ?? "iss";
+  getDestinationSolver(destinationId);
+  if (getDestination(destinationId)?.status === "calculated" && !isVehicleCompatible(destinationId, getSelect("launch-vehicle")?.value ?? "", getSelect("transfer-vehicle")?.value ?? "")) {
+    throw new Error("The selected rocket and spacecraft do not support this destination.");
+  }
   return getRoute({
     routeType: readRouteType(),
     launchSiteId: getSelectedLaunchSite().id,
@@ -1202,6 +1410,8 @@ function getConfiguredRoute(
 }
 
 function invalidateLaunchPlan(viewer: Viewer): void {
+  candidateRoute = null;
+  setPlannerNotice("");
   launchProfileRankings = null;
   setCalculateButtonLoading(false);
   clearSelectedLaunch(viewer);
@@ -1209,25 +1419,19 @@ function invalidateLaunchPlan(viewer: Viewer): void {
 }
 
 function clearSelectedLaunch(viewer: Viewer): void {
+  updateNavigator({ type: "invalidate" });
   selectedLaunchWindowIso = null;
   routeRefreshSequence += 1;
   activeRoute = null;
   setSelectedLaunchWindowButton(null);
   hideRouteOutput();
   removeRouteEntities(viewer);
-  setFullRouteButtonEnabled(false);
-}
 
-function setFullRouteButtonEnabled(enabled: boolean): void {
-  const button = document.querySelector<HTMLButtonElement>(
-    '[data-cesium-action="show-full-route"]'
-  );
-  if (button) {
-    button.disabled = !enabled;
-  }
 }
 
 function hideLaunchPlanningPanels(): void {
+  const choices = document.getElementById("route-choices");
+  if (choices) choices.hidden = true;
   setRendezvousProfileSelectorVisible(false);
   hideLaunchWindows();
 }
@@ -1242,8 +1446,9 @@ function setCalculateButtonLoading(isLoading: boolean): void {
   const label = button?.querySelector<HTMLElement>(".calculate-button-label");
   if (!button || !label) return;
 
-  button.disabled = isLoading;
-  label.textContent = isLoading ? "Calculating routes…" : "Calculate launch";
+  const status = getDestination(getSelect("target")?.value ?? "iss")?.status;
+  button.disabled = isLoading || status === "unavailable";
+  label.textContent = isLoading ? "Finding routes…" : status === "unavailable" ? "Not implemented yet" : status === "conceptual" ? "Find concept preview" : "Find routes";
 
   if (isLoading) {
     button.setAttribute("aria-busy", "true");
@@ -1924,7 +2129,7 @@ function updateRouteOutput(route: RouteResult): void {
   );
   const launchTimeInput = document.getElementById("launch-time") as HTMLInputElement | null;
   if (launchTimeInput && readAutoLaunchWindow()) {
-    launchTimeInput.value = formatDateTimeUtc(route.departureTimeIso);
+    launchTimeInput.value = route.departureTimeIso.slice(0, 19);
     launchTimeInput.disabled = true;
   }
 }
@@ -1993,6 +2198,9 @@ async function initializeIssTracker(viewer: Viewer): Promise<void> {
           ? "CelesTrak OMM snapshot unavailable"
           : "Loading CelesTrak OMM snapshot…"
     );
+    setText("iss-data-summary", orbitalDataEpoch
+      ? `Snapshot ${formatDataAge(Math.abs(now.getTime() - orbitalDataEpoch.getTime()) / 1000)} old${Math.abs(now.getTime() - orbitalDataEpoch.getTime()) > 72 * 3600 * 1000 ? " · Older than 72 hours" : ""}`
+      : orbitalDataLoadAttempted ? "Orbital data unavailable" : "Loading orbital data…");
     updateIssTraveledTrail(viewer);
   };
 
@@ -2049,6 +2257,8 @@ async function initializeIssTracker(viewer: Viewer): Promise<void> {
       if (focusButton) {
         focusButton.disabled = false;
       }
+      const destinationFocus = document.querySelector<HTMLButtonElement>('[data-cesium-action="focus-destination"]');
+      if (destinationFocus && getSelect("target")?.value === "iss") destinationFocus.disabled = false;
     } catch (error) {
       orbitalDataLoadAttempted = true;
       console.error("Unable to update the modeled ISS position.", error);
@@ -2543,27 +2753,6 @@ function setSelectedFocusButton(mode: FocusMode | null): void {
     });
 }
 
-function showFullRoute(viewer: Viewer): void {
-  const route = activeRoute;
-  if (!route) {
-    return;
-  }
-
-  releaseFocus(viewer);
-  applyCislunarZoomLimits(viewer);
-  const routePositions = getRoutePositions(viewer, route);
-  if (routePositions.length < 2) {
-    return;
-  }
-  const boundingSphere = BoundingSphere.fromPoints(routePositions);
-
-  flyToRouteOverview(viewer, routePositions, boundingSphere);
-}
-
-function getRoutePositions(viewer: Viewer, route: RouteResult): Cartesian3[] {
-  return route.legs.flatMap((leg) => getLegPositions(viewer, route, leg.trajectory));
-}
-
 function getLegPositions(
   viewer: Viewer,
   route: RouteResult,
@@ -2615,43 +2804,6 @@ function getMoonPositionFixed(viewer: Viewer): Cartesian3 {
   return Matrix3.multiplyByVector(icrfToFixed, moonInInertial, new Cartesian3());
 }
 
-function flyToRouteOverview(
-  viewer: Viewer,
-  routePositions: Cartesian3[],
-  boundingSphere: BoundingSphere
-): void {
-  if (routePositions.length < 2) {
-    return;
-  }
-
-  const start = routePositions[0];
-  const end = routePositions[routePositions.length - 1];
-  const midpoint = routePositions[Math.floor(routePositions.length / 2)];
-  const routeAxis = normalizeCartesian(subtractCartesian(end, start));
-  const arcAxis = normalizeCartesian(subtractCartesian(midpoint, boundingSphere.center));
-  const routePlaneNormal = getSafeNormal(routeAxis, arcAxis);
-  const framingCenter = subtractCartesian(
-    boundingSphere.center,
-    scaleCartesian(routeAxis, boundingSphere.radius * FULL_ROUTE_SIDEBAR_COMPENSATION_RATIO)
-  );
-  const destination = addCartesian(
-    framingCenter,
-    scaleCartesian(routePlaneNormal, boundingSphere.radius * 4.5)
-  );
-  const direction = normalizeCartesian(subtractCartesian(framingCenter, destination));
-  const up = getSafeNormal(routeAxis, direction);
-
-  viewer.camera.flyTo({
-    destination,
-    orientation: {
-      direction,
-      up
-    },
-    duration: 1.5
-  });
-  viewer.scene.requestRender();
-}
-
 function vectorToCartesian(position: Vector3Meters): Cartesian3 {
   return Cartesian3.fromElements(position.x, position.y, position.z);
 }
@@ -2680,15 +2832,6 @@ function getPerpendicularAxis(axis: Cartesian3): Cartesian3 {
   return normalizeCartesian(Cartesian3.cross(referenceAxis, axis, new Cartesian3()));
 }
 
-function getSafeNormal(firstAxis: Cartesian3, secondAxis: Cartesian3): Cartesian3 {
-  const normal = Cartesian3.cross(firstAxis, secondAxis, new Cartesian3());
-
-  if (Cartesian3.magnitude(normal) < 1e-6) {
-    return getPerpendicularAxis(firstAxis);
-  }
-
-  return normalizeCartesian(normal);
-}
 
 function quadraticBezierCartesian(
   start: Cartesian3,
@@ -2774,34 +2917,15 @@ function getSelectedLaunchSite(): LaunchSite {
 }
 
 function readRouteType(): RouteType {
-  const selected = getSelect("route-type")?.value ?? "earth-to-moon";
-
-  return isRouteType(selected) ? selected : "earth-to-moon";
+  return getDestinationSolver(getSelect("target")?.value ?? "iss").routeType;
 }
 
 function readTargetId(): TargetId {
-  const routeType = readRouteType();
-  const selected = getSelect("target")?.value ?? getDefaultTargetForRouteType(routeType);
-
-  return isTargetId(selected) && isTargetAvailableForRouteType(selected, routeType)
-    ? selected
-    : getDefaultTargetForRouteType(routeType);
-}
-
-function updateTargetOptions(routeTypeValue: string, targetSelect: HTMLSelectElement): void {
-  const routeType = isRouteType(routeTypeValue) ? routeTypeValue : "earth-to-moon";
-  const options = getTargetOptionsForRouteType(routeType).map((target) => {
-    const option = document.createElement("option");
-    option.value = target.id;
-    option.textContent = target.name;
-    return option;
-  });
-
-  targetSelect.replaceChildren(...options);
+  return getDestinationSolver(getSelect("target")?.value ?? "iss").targetId;
 }
 
 function readAutoLaunchWindow(): boolean {
-  return (document.getElementById("auto-launch-window") as HTMLInputElement | null)?.checked ?? true;
+  return getSelect("target")?.value === "iss" && ((document.getElementById("auto-launch-window") as HTMLInputElement | null)?.checked ?? true);
 }
 
 function readRendezvousProfileMode(): RendezvousProfileMode {
@@ -2817,11 +2941,14 @@ function readLaunchTime(): string {
   const input = document.getElementById("launch-time") as HTMLInputElement | null;
   if (!input?.value) return new Date().toISOString();
 
-  return parseUtcDateTimeInput(input.value) ?? new Date().toISOString();
+  const normalized = input.value.length === 16 ? `${input.value}:00` : input.value;
+  const parsed = parseUtcDateTimeInput(`${normalized.replace("T", " ")} UTC`);
+  if (!parsed) throw new Error("Enter a valid launch date and time in UTC.");
+  return parsed;
 }
 
 function readLaunchParameters(): LaunchSimulationParameters {
-  const defaults = DEFAULT_FALCON_9_PARAMETERS;
+  const defaults = ROCKET_MODELS.find(model => model.id === getSelect("launch-vehicle")?.value)?.parameters ?? DEFAULT_FALCON_9_PARAMETERS;
 
   return {
     ...defaults,
@@ -2874,7 +3001,7 @@ function readLaunchParameters(): LaunchSimulationParameters {
 }
 
 function readTransferVehicleParameters(): TransferVehicleParameters {
-  const defaults = DEFAULT_TRANSFER_VEHICLE_PARAMETERS;
+  const defaults = SPACECRAFT_MODELS.find(model => model.id === getSelect("transfer-vehicle")?.value)?.parameters ?? DEFAULT_TRANSFER_VEHICLE_PARAMETERS;
 
   return {
     propellantMassKilograms: readNumberInput(
@@ -2939,23 +3066,17 @@ function updateLaunchWindowOutput(route: RouteResult): void {
     return;
   }
 
-  renderLaunchWindowButtons(route.launchWindows);
+  renderLaunchWindowButtons(route.launchWindows.filter(window => window.profile !== null));
 }
 
 function showCachedLaunchProfileRankings(
-  viewer: Viewer,
+  _viewer: Viewer,
   rankings: LaunchWindowSuggestion[]
 ): void {
   renderLaunchWindowButtons(rankings);
-  const firstLaunchWindow = document.querySelector<HTMLButtonElement>(
-    "#launch-window-list [data-launch-time]"
-  );
-  const departureTimeIso = firstLaunchWindow?.dataset.launchTime;
-  if (!firstLaunchWindow || !departureTimeIso) return;
-
-  selectedLaunchWindowIso = departureTimeIso;
-  setSelectedLaunchWindowButton(firstLaunchWindow);
-  void refreshSelectedLaunch(viewer, departureTimeIso);
+  const choices = document.getElementById("route-choices");
+  if (choices) choices.hidden = false;
+  setPlannerNotice("Choose a journey using the updated preference.");
 }
 
 function renderLaunchWindowButtons(windows: LaunchWindowSuggestion[]): void {
@@ -2965,27 +3086,24 @@ function renderLaunchWindowButtons(windows: LaunchWindowSuggestion[]): void {
   if (section) section.hidden = false;
   container.removeAttribute("aria-busy");
 
-  const buttons = windows.map((window, index) => {
+  const buttons = windows.map((window) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "launch-window-button";
     button.dataset.launchTime = window.departureTimeIso;
     button.setAttribute("aria-pressed", "false");
-    const time = createTextElement("strong", formatDateTimeUtc(window.departureTimeIso));
-    const azimuth = createTextElement(
-      "span",
-      window.profile
-        ? `${formatDuration(window.profile.modeledRouteDurationSeconds)} to intercept`
-        : `${window.launchAzimuthDegrees.toFixed(1)}° azimuth`
-    );
-    const detail = createTextElement(
-      "small",
-      window.profile
-        ? `${window.profile.rendezvousDeltaVMetersPerSecond.toFixed(1)} m/s Lambert-seed Δv · ${formatDuration(window.profile.parkingOrbitWaitSeconds)} phasing · profile ${index + 1}`
-        : `${window.opportunity.replace("-", " ")} · ${window.planeAlignmentErrorDegrees.toFixed(4)}° plane error · path ${index + 1}`
-    );
-    detail.style.gridColumn = "1 / -1";
-    button.append(time, azimuth, detail);
+    const conceptual = getSelect("target")?.value === "moon";
+    const duration = window.profile?.modeledRouteDurationSeconds ?? candidateRoute?.metrics.durationSeconds;
+    const title = conceptual ? "Moon concept preview" : duration !== undefined ? `${formatDuration(duration)} in flight` : "Launch opportunity";
+    const heading = createTextElement("strong", title);
+    const departure = createTextElement("span", `${conceptual ? "Preview epoch" : "Launch"} · ${formatTripDate(window.departureTimeIso)}`);
+    const arrival = duration !== undefined && !conceptual
+      ? createTextElement("span", `Estimated intercept · ${formatTripDate(new Date(Date.parse(window.departureTimeIso) + duration * 1000).toISOString())}`)
+      : createTextElement("span", "Illustrative arc · No flight solution");
+    const preference = readRendezvousProfileMode();
+    const description = conceptual ? "Lunar orbit insertion and landing are not modeled." : preference === "fastest" ? "Prioritizes time in flight, not earliest arrival." : preference === "minimum-fuel" ? "Prioritizes lower transfer velocity change (Δv)." : "Balances time in flight and transfer maneuver demand.";
+    const detail = createTextElement("small", description);
+    button.append(heading, departure, arrival, detail);
     return button;
   });
   container.replaceChildren(...buttons);

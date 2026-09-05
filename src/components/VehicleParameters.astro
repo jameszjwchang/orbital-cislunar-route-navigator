@@ -1,0 +1,88 @@
+---
+import { DEFAULT_FALCON_9_PARAMETERS as f9 } from "@/lib/orbital/launchVehicles";
+import { DEFAULT_TRANSFER_VEHICLE_PARAMETERS as transferVehicle } from "@/lib/orbital/transferVehicles";
+---
+    <details class="advanced-parameters">
+      <summary>Advanced model settings</summary>
+      <p>Public SpaceX values are marked published. Launch estimates and the generic orbital transfer vehicle remain editable.</p>
+      <div class="parameter-grid">
+        <label class="field-group" for="stage1-propellant">
+          <span>Stage 1 propellant (kg, estimated)</span>
+          <input id="stage1-propellant" type="number" min="1" step="any" value={f9.stage1.propellantMassKilograms} />
+        </label>
+        <label class="field-group" for="stage1-dry-mass">
+          <span>Stage 1 dry (kg, estimated)</span>
+          <input id="stage1-dry-mass" type="number" min="1" step="any" value={f9.stage1.dryMassKilograms} />
+        </label>
+        <label class="field-group" for="stage2-propellant">
+          <span>Stage 2 propellant (kg, estimated)</span>
+          <input id="stage2-propellant" type="number" min="1" step="any" value={f9.stage2.propellantMassKilograms} />
+        </label>
+        <label class="field-group" for="stage2-dry-mass">
+          <span>Stage 2 dry (kg, estimated)</span>
+          <input id="stage2-dry-mass" type="number" min="1" step="any" value={f9.stage2.dryMassKilograms} />
+        </label>
+        <label class="field-group" for="fairing-mass">
+          <span>Fairing mass (kg, estimated)</span>
+          <input id="fairing-mass" type="number" min="1" step="any" value={f9.fairingMassKilograms} />
+        </label>
+        <label class="field-group" for="reference-area">
+          <span>Reference area (m²)</span>
+          <input id="reference-area" type="number" min="0.1" step="any" value={f9.referenceAreaSquareMeters.toFixed(2)} />
+        </label>
+        <label class="field-group" for="drag-coefficient">
+          <span>Drag coefficient</span>
+          <input id="drag-coefficient" type="number" min="0.01" step="any" value={f9.dragCoefficient} />
+        </label>
+        <label class="field-group" for="max-acceleration">
+          <span>Payload acceleration cap (g)</span>
+          <input id="max-acceleration" type="number" min="1" step="any" value={f9.maximumProperAccelerationG} />
+          <small class="field-hint">The idealized controller tries to hold this cap; matching it is expected.</small>
+        </label>
+        <label class="field-group" for="max-dynamic-pressure">
+          <span>Max-Q target (kPa)</span>
+          <input id="max-dynamic-pressure" type="number" min="1" step="any" value={f9.maximumDynamicPressurePascals / 1000} />
+        </label>
+        <label class="field-group" for="integration-step">
+          <span>Integrator step (s)</span>
+          <input id="integration-step" type="number" min="0.025" max="0.1" step="any" value={f9.integrationTimeStepSeconds} />
+        </label>
+        <label class="field-group" for="stage1-thrust">
+          <span>Stage 1 sea-level thrust (kN, published)</span>
+          <input id="stage1-thrust" type="number" min="1" step="any" value={f9.stage1.thrustSeaLevelNewtons / 1000} />
+        </label>
+        <label class="field-group" for="stage1-isp">
+          <span>Stage 1 sea-level Isp (s, estimated)</span>
+          <input id="stage1-isp" type="number" min="1" step="any" value={f9.stage1.specificImpulseSeaLevelSeconds} />
+        </label>
+        <label class="field-group" for="stage2-thrust">
+          <span>Stage 2 vacuum thrust (kN, published)</span>
+          <input id="stage2-thrust" type="number" min="1" step="any" value={f9.stage2.thrustVacuumNewtons / 1000} />
+        </label>
+        <label class="field-group" for="stage2-isp">
+          <span>Stage 2 vacuum Isp (s, estimated)</span>
+          <input id="stage2-isp" type="number" min="1" step="any" value={f9.stage2.specificImpulseVacuumSeconds} />
+        </label>
+        <label class="field-group" for="transfer-propellant">
+          <span>Orbital propellant (kg, generic)</span>
+          <input id="transfer-propellant" type="number" min="1" step="any" value={transferVehicle.propellantMassKilograms} />
+        </label>
+        <label class="field-group" for="transfer-thrust">
+          <span>Orbital engine thrust (kN, generic)</span>
+          <input id="transfer-thrust" type="number" min="0.001" step="any" value={transferVehicle.thrustNewtons / 1_000} />
+        </label>
+        <label class="field-group" for="transfer-isp">
+          <span>Orbital engine Isp (s, generic)</span>
+          <input id="transfer-isp" type="number" min="1" step="any" value={transferVehicle.specificImpulseSeconds} />
+        </label>
+        <label class="field-group" for="transfer-max-acceleration">
+          <span>Transfer acceleration cap (g)</span>
+          <input id="transfer-max-acceleration" type="number" min="0.001" step="any" value={transferVehicle.maximumProperAccelerationG} />
+        </label>
+        <label class="field-group" for="transfer-integration-step">
+          <span>Transfer integrator step (s)</span>
+          <input id="transfer-integration-step" type="number" min="0.05" max="1" step="any" value={transferVehicle.integrationTimeStepSeconds} />
+        </label>
+      </div>
+    </details>
+
