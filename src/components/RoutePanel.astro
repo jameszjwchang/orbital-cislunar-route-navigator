@@ -11,16 +11,10 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
   <header class="planner-header">
     <div class="brand-row"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true">O</span><span><strong>ORBITAL</strong><small>ROUTE NAVIGATION</small></span></div><a class="about-link" href={aboutUrl}>Mission brief ↗</a></div>
     <button type="button" class="sheet-toggle" aria-expanded="true" aria-controls="navigator-body">Minimize planner</button>
-    <nav class="navigator-tabs" aria-label="Journey navigation">
-      <button type="button" data-navigator-view="plan" aria-current="page" aria-controls="plan-view">Plan</button>
-      <button type="button" data-navigator-view="routes" aria-controls="routes-view" disabled aria-describedby="selection-hint">Routes</button>
-      <button type="button" data-navigator-view="details" aria-controls="details-view" disabled aria-describedby="selection-hint">Details</button>
-    </nav>
   </header>
   <div id="navigator-body">
-    <p id="selection-hint" class="muted-copy selection-hint">Select a journey to unlock Routes and Details.</p>
     <p id="planner-notice" class="planner-notice" role="status" aria-live="polite" hidden></p>
-    <div id="plan-view" data-navigator-panel="plan">
+    <div id="plan-view">
       <form class="route-form" aria-label="Plan a trip">
         <div class="trip-endpoints">
           <label class="field-group" for="launch-site"><span>From</span><select id="launch-site" name="launchSiteId">{SPACEPORTS.map(site => <option value={site.id} selected={site.id === "kennedy-space-center"}>{site.name}</option>)}</select></label>
@@ -28,7 +22,7 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
             {Array.from(new Set(DESTINATIONS.map(d => d.group))).map(group => <optgroup label={group}>{DESTINATIONS.filter(d => d.group === group).map(d => <option value={d.id} selected={d.id === "iss"}>{d.name}{d.status === "unavailable" ? " · Not implemented" : d.status === "conceptual" ? " · Preview" : ""}</option>)}</optgroup>)}
           </select></label>
         </div>
-        <p id="destination-status" class="destination-status">Calculated educational model. Ends at a modeled intercept; docking is excluded.</p>
+        <details class="disclosure" id="trip-options"><summary>Trip options</summary><div class="disclosure-body">
         <div id="departure-options">
           <label class="checkbox-field" for="auto-launch-window"><input id="auto-launch-window" type="checkbox" checked /><span>Find launch times in the next 72 hours</span></label>
           <label class="field-group manual-departure" for="launch-time" hidden><span>Launch time (UTC)</span><input id="launch-time" name="launchTime" type="datetime-local" step="1" required disabled /><small class="field-hint">Entered in UTC, regardless of your device time zone.</small></label>
@@ -43,18 +37,20 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
             <p class="muted-copy">Launch-site geometry is modeled; pad infrastructure and operational compatibility are not verified.</p>
           </div>
         </details>
-        <details class="disclosure" id="trip-options"><summary>Trip options</summary><div class="disclosure-body">
           <label class="field-group" for="payload-mass"><span>Spacecraft launch mass (kg)</span><input id="payload-mass" type="number" min="1" step="any" value={f9.payloadMassKilograms} /><small class="field-hint">Includes onboard spacecraft propellant.</small></label>
           <label class="field-group" for="parking-altitude"><span>Parking orbit altitude (km)</span><input id="parking-altitude" type="number" min="185" max="1000" step="any" value={f9.targetParkingAltitudeMeters / 1000} /></label>
           <label class="field-group" for="ascent-load-profile"><span>Ascent loads</span><select id="ascent-load-profile"><option value="standard">Standard · 4.0 g cap</option><option value="reduced-load">Reduced load · 3.5 g cap</option><option value="custom">Custom cap</option></select><small class="field-hint">Educational throttle presets, not operational launch profiles.</small></label>
           <VehicleParameters />
         </div></details>
-        <button class="calculate-button" type="submit"><span class="calculate-button-label" aria-live="polite">Find routes</span><span class="button-arrow" aria-hidden="true">→</span></button>
+        <button class="calculate-button" type="submit"><span class="calculate-button-label" aria-live="polite">Find routes</span><span class="button-arrow" aria-hidden="true">→</span><span class="button-spinner" aria-hidden="true"></span></button>
       </form>
-      <div id="plan-choices-host"><RouteChoices /></div>
+      <RouteChoices />
     </div>
-    <div id="routes-view" data-navigator-panel="routes" hidden><div class="trip-summary"><strong data-trip-summary></strong><p class="muted-copy" data-vehicle-summary></p><button type="button" data-edit-trip>Edit trip</button></div><div id="routes-choices-host"></div></div>
-    <div id="details-view" data-navigator-panel="details" hidden><div class="trip-summary"><strong data-trip-summary></strong><button type="button" data-edit-trip>Edit trip</button></div><RouteDetails /></div>
-    <footer class="planner-footer"><p class="muted-copy">Educational route planner</p></footer>
   </div>
+</aside>
+
+<aside id="details-view" class="control-panel route-panel route-details-panel" aria-label="Journey details" tabindex="-1" hidden>
+  <header class="details-panel-header"><h2>Journey details</h2><button type="button" data-close-details aria-label="Close journey details">Close ×</button></header>
+  <div class="trip-summary"><strong data-trip-summary></strong><p class="muted-copy" data-vehicle-summary></p></div>
+  <RouteDetails />
 </aside>

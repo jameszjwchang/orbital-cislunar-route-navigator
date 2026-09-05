@@ -5,22 +5,19 @@ import { getRoute } from "./orbital/routePlanner";
 import type { TargetId } from "./orbital/types";
 
 describe("journey navigation", () => {
-  const initial: NavigatorState = { view: "plan", selected: false };
+  const initial: NavigatorState = { detailsOpen: false, selected: false };
 
-  it("keeps Routes and Details locked until explicit selection", () => {
-    for (const view of ["routes", "details"] as const) {
-      expect(transitionNavigator(initial, { type: "navigate", view })).toEqual(initial);
-    }
+  it("opens details on selection and preserves the journey when dismissed", () => {
     const selected = transitionNavigator(initial, { type: "select" });
-    expect(transitionNavigator(selected, { type: "navigate", view: "routes" })).toEqual({ view: "routes", selected: true });
+    expect(selected).toEqual({ detailsOpen: true, selected: true });
+    const closed = transitionNavigator(selected, { type: "close" });
+    expect(closed).toEqual({ detailsOpen: false, selected: true });
+    expect(transitionNavigator(closed, { type: "select" })).toEqual(selected);
   });
 
-  it("retains the selected journey when returning to Plan, but locks it after an edit or failed replacement", () => {
-    const selected = transitionNavigator(initial, { type: "select" });
-    const editing = transitionNavigator(selected, { type: "navigate", view: "plan" });
-    expect(editing.selected).toBe(true);
-    const invalidated = transitionNavigator(editing, { type: "invalidate" });
-    expect(transitionNavigator(invalidated, { type: "navigate", view: "details" })).toEqual(initial);
+  it("dismisses stale details when the trip changes or replacement fails", () => {
+    expect(transitionNavigator(transitionNavigator(initial, { type: "select" }), { type: "invalidate" })).toEqual(initial);
+    expect(transitionNavigator(initial, { type: "close" })).toEqual(initial);
   });
 });
 

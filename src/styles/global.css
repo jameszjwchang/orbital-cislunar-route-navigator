@@ -482,7 +482,7 @@ h2 {
   border-color: var(--accent-bright);
   background: var(--accent);
   color: #020304;
-  cursor: wait;
+  cursor: default;
   opacity: 1;
 }
 
@@ -507,10 +507,21 @@ h2 {
 }
 
 .calculate-button[aria-busy="true"] .button-arrow {
+  display: none;
+}
+
+.button-spinner {
+  display: none;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
   border: 2px solid rgba(2, 3, 4, 0.25);
   border-top-color: #020304;
   border-radius: 50%;
-  font-size: 0;
+}
+
+.calculate-button[aria-busy="true"] .button-spinner {
+  display: block;
   animation: calculate-button-spin 700ms linear infinite;
   will-change: transform;
 }
@@ -522,7 +533,7 @@ h2 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .calculate-button[aria-busy="true"] .button-arrow {
+  .calculate-button[aria-busy="true"] .button-spinner {
     animation: none;
   }
 }
@@ -1206,20 +1217,17 @@ h2 {
 [hidden] { display: none !important; }
 button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel { width: min(400px, calc(100vw - 40px)); display: block; border-radius: 0; padding: 0 20px 16px; background: rgba(8, 13, 18, .97); }
+.route-panel:not(.route-details-panel) { height: calc(100dvh - 40px); max-height: calc(100dvh - 40px); }
 .route-panel .planner-header { margin: 0 -20px 18px; padding: 0 20px; position: sticky; top: 0; background: #080d12; z-index: 2; }
 .route-panel .brand-row { min-height: 62px; }
 .route-panel .brand-lockup strong { font-size: .9rem; }
 .route-panel .brand-lockup small { font-size: .65rem; letter-spacing: .1em; color: var(--muted); }
 .route-panel .about-link { font-size: .75rem; letter-spacing: 0; text-transform: none; }
-.navigator-tabs { display: flex; gap: 6px; padding: 14px 0; }
-.navigator-tabs button { flex: 1; border: 1px solid var(--line); background: transparent; border-radius: 0; }
-.navigator-tabs button[aria-current="page"] { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); background: rgba(88, 215, 255, .08); color: var(--accent-bright); }
 .route-panel button, .map-controls button { font-size: .875rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; border-radius: 0; }
 .route-panel h2 { font-family: "Arial Narrow", "Helvetica Neue", Arial, sans-serif; text-transform: uppercase; font-size: 1.15rem; font-weight: 600; letter-spacing: -.02em; }
 .route-panel .field-group { font-size: .875rem; text-transform: none; letter-spacing: 0; font-weight: 500; gap: 8px; }
 .route-panel .field-group select, .route-panel .field-group input { border-radius: 0; font-size: 1rem; font-weight: 400; min-width: 0; min-height: 46px; padding: 10px; }
 .route-panel .field-hint, .route-panel .muted-copy, .route-panel .advanced-parameters p { font-size: .8rem; color: #a8b5bf; line-height: 1.5; letter-spacing: 0; font-weight: 400; }
-.selection-hint { margin-bottom: 18px; }
 .trip-endpoints { display: grid; gap: 16px; }
 .route-panel .trip-endpoints .field-group { grid-template-columns: 3.5rem minmax(0, 1fr); align-items: center; }
 .destination-status { font-size: .8rem; line-height: 1.5; color: var(--muted); margin: 0; }
@@ -1241,6 +1249,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel .calculate-button { min-height: 48px; background: var(--text); border-color: var(--text); color: #050607; font-size: 1rem; }
 .route-panel .calculate-button::before { display: none; }
 .route-panel .calculate-button:hover { background: #101419; color: var(--text); }
+.route-panel .calculate-button[aria-busy="true"] { background: var(--text); border-color: var(--text); color: #050607; cursor: default; opacity: 1; }
 .planner-notice { margin: 0 0 16px; padding: 12px; background: #112630; color: #bceaff; border-radius: 0; font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
 .planner-notice[data-error="true"] { background: #32221b; color: #ffd2a3; }
 .route-choices { margin-top: 22px; display: grid; gap: 14px; }
@@ -1275,8 +1284,6 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel .result-metric { grid-template-columns: 1fr; gap: 6px; }
 .route-panel .result-metric span { font-size: .8rem; text-transform: none; letter-spacing: 0; color: var(--muted); font-weight: 400; }
 .route-panel .result-metric strong { font-size: .875rem; font-weight: 400; text-align: left; overflow-wrap: anywhere; }
-.planner-footer { margin-top: 22px; }
-.planner-footer > p { margin: 14px 0 0; }
 .iss-menu .iss-tracking { display: block; padding: 0; border: 0; font-size: .8rem; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .iss-tracking-heading { line-height: 1.5; display: grid; gap: 6px; }
 .iss-tracking-heading strong { text-align: left; font-weight: 400; }
@@ -1301,8 +1308,10 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   .app-shell { height: 100dvh; min-height: 0; }
   .interface-layer { height: 100dvh; min-height: 0; padding: 0; }
   .route-panel { position: absolute; bottom: 0; left: 0; width: 100%; max-height: 62dvh; border-radius: 0; padding: 0 20px 16px; }
+  .route-panel:not(.route-details-panel) { height: 62dvh; max-height: 62dvh; }
+  .route-panel:not(.route-details-panel).is-collapsed { height: 120px; max-height: 120px; }
   .route-panel.is-collapsed { max-height: 120px; overflow: hidden; }
-  .route-panel.is-collapsed #navigator-body, .route-panel.is-collapsed .navigator-tabs { display: none; }
+  .route-panel.is-collapsed #navigator-body { display: none; }
   .sheet-toggle { display: block; min-height: 32px; margin: 0 auto; padding: 4px 12px; color: var(--accent); border: 0; background: transparent; }
   .route-panel .brand-row { padding-right: 0; min-height: 48px; }
   .route-panel .about-link { display: inline; }
@@ -1335,4 +1344,28 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 @media (max-width: 900px) {
   .map-controls .iss-menu { position: static; }
   .map-controls .iss-menu .iss-menu-content { left: 0; right: auto; }
+}
+
+/* Selected journeys open beside the persistent trip planner. */
+.route-details-panel {
+  position: absolute;
+  top: 20px;
+  left: 432px;
+  width: min(360px, calc(100vw - 452px));
+  max-height: calc(100dvh - 40px);
+  background: rgba(8, 18, 26, .80);
+  backdrop-filter: blur(16px) saturate(120%);
+  z-index: 3;
+}
+.details-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: 0; z-index: 2; margin: 0 -20px 18px; padding: 16px 20px; background: rgba(8, 18, 26, .94); border-bottom: 1px solid var(--line); }
+.details-panel-header h2 { margin: 0; }
+.details-panel-header button { padding: 8px; color: var(--accent); background: transparent; }
+.has-route-details .map-controls { left: 812px; }
+@media (max-width: 1200px) and (min-width: 901px) {
+  .has-route-details .map-controls { left: auto; right: 76px; }
+  .route-details-panel { top: 78px; max-height: calc(100dvh - 98px); }
+}
+@media (max-width: 900px) {
+  .route-details-panel { top: auto; bottom: 0; left: 0; width: 100%; max-height: 62dvh; z-index: 5; }
+  .has-route-details .map-controls { left: 12px; }
 }
