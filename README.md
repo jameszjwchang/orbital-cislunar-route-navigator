@@ -148,25 +148,6 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Astro. The project is configured with the
-`/orbital-cislunar-route-navigator` base path for GitHub Pages.
-
-The base globe works with bundled local imagery. For optional Cesium ion world
-imagery, copy `.env.example` to `.env` and set:
-
-```text
-PUBLIC_CESIUM_ION_TOKEN=your_token
-```
-
-Run the verification commands with:
-
-```sh
-npm test
-npm run build
-```
-
-`npm run build` runs `astro check` before producing the static site.
-
 ## Project status and next milestones
 
 | Milestone | Status |
