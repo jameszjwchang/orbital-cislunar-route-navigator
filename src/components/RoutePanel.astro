@@ -5,11 +5,9 @@ import { DESTINATIONS, ROCKET_MODELS, SPACECRAFT_MODELS } from "@/lib/navigation
 import VehicleParameters from "./VehicleParameters.astro";
 import RouteChoices from "./RouteChoices.astro";
 import RouteDetails from "./RouteDetails.astro";
-const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
 ---
 <aside class="control-panel route-panel" aria-label="Route navigator">
   <header class="planner-header">
-    <div class="brand-row"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true">O</span><span><strong>ORBITAL</strong><small>ROUTE NAVIGATION</small></span></div><a class="about-link" href={aboutUrl}>Mission brief ↗</a></div>
     <button type="button" class="sheet-toggle" aria-expanded="true" aria-controls="navigator-body">Minimize planner</button>
   </header>
   <div id="navigator-body">
@@ -42,7 +40,7 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
           <label class="field-group" for="ascent-load-profile"><span>Ascent loads</span><select id="ascent-load-profile"><option value="standard">Standard · 4.0 g cap</option><option value="reduced-load">Reduced load · 3.5 g cap</option><option value="custom">Custom cap</option></select><small class="field-hint">Educational throttle presets, not operational launch profiles.</small></label>
           <VehicleParameters />
         </div></details>
-        <button class="calculate-button" type="submit"><span class="calculate-button-label" aria-live="polite">Find routes</span><span class="button-arrow" aria-hidden="true">→</span><span class="button-spinner" aria-hidden="true"></span></button>
+        <button class="calculate-button" type="submit"><span class="calculate-button-label" aria-live="polite">Find routes</span><span class="button-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 12h18m-6-6 6 6-6 6" /></svg></span><span class="button-spinner" aria-hidden="true"></span></button>
       </form>
       <RouteChoices />
     </div>

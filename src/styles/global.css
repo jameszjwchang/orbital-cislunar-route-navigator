@@ -498,9 +498,9 @@ h2 {
 
 .button-arrow {
   display: grid;
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
   place-items: center;
   font-size: 1.1rem;
   font-weight: 400;
@@ -1216,9 +1216,9 @@ h2 {
 /* The navigator is a trip planner; the globe owns its camera controls. */
 [hidden] { display: none !important; }
 button:disabled { cursor: not-allowed; opacity: .45; }
-.route-panel { width: min(400px, calc(100vw - 40px)); display: block; border-radius: 0; padding: 0 20px 16px; background: rgba(8, 13, 18, .97); }
+.route-panel { width: min(400px, calc(100vw - 40px)); display: block; border-radius: 0; padding: 20px 20px 16px; background: rgba(8, 13, 18, .97); }
 .route-panel:not(.route-details-panel) { height: calc(100dvh - 40px); max-height: calc(100dvh - 40px); }
-.route-panel .planner-header { margin: 0 -20px 18px; padding: 0 20px; position: sticky; top: 0; background: #080d12; z-index: 2; }
+.route-panel .planner-header { display: none; margin: 0 -20px 18px; padding: 0 20px; position: sticky; top: 0; background: #080d12; z-index: 2; }
 .route-panel .brand-row { min-height: 62px; }
 .route-panel .brand-lockup strong { font-size: .9rem; }
 .route-panel .brand-lockup small { font-size: .65rem; letter-spacing: .1em; color: var(--muted); }
@@ -1227,6 +1227,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel h2 { font-family: "Arial Narrow", "Helvetica Neue", Arial, sans-serif; text-transform: uppercase; font-size: 1.15rem; font-weight: 600; letter-spacing: -.02em; }
 .route-panel .field-group { font-size: .875rem; text-transform: none; letter-spacing: 0; font-weight: 500; gap: 8px; }
 .route-panel .field-group select, .route-panel .field-group input { border-radius: 0; font-size: 1rem; font-weight: 400; min-width: 0; min-height: 46px; padding: 10px; }
+.route-panel .field-group select { appearance: none; padding-right: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23f3f5f7' stroke-width='1.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
 .route-panel .field-hint, .route-panel .muted-copy, .route-panel .advanced-parameters p { font-size: .8rem; color: #a8b5bf; line-height: 1.5; letter-spacing: 0; font-weight: 400; }
 .trip-endpoints { display: grid; gap: 16px; }
 .route-panel .trip-endpoints .field-group { grid-template-columns: 3.5rem minmax(0, 1fr); align-items: center; }
@@ -1263,7 +1264,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel .launch-window-button { text-transform: none; letter-spacing: 0; grid-template-columns: 1fr; gap: 7px; padding: 16px; overflow: hidden; background: rgba(9, 13, 17, .88); border-radius: 0; }
 .route-panel .launch-window-button.is-selected { background: rgba(88, 215, 255, .08); }
 .route-panel .launch-window-button strong { font-size: 1.1rem; letter-spacing: 0; }
-.route-panel .launch-window-button span { font-size: .875rem; color: var(--text); }
+.route-panel .launch-window-button span { font-weight: 400; font-size: .875rem; color: var(--text); }
 .route-panel .launch-window-button small { font-size: .8rem; line-height: 1.5; color: var(--muted); letter-spacing: 0; }
 .trip-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .trip-summary strong { font-size: 1rem; font-weight: 500; flex: 1 1 200px; }
@@ -1291,16 +1292,18 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .iss-tracking-details strong { font-weight: 400; overflow-wrap: anywhere; }
 .iss-tracking-legend { flex-wrap: wrap; margin-top: 10px; }
 .map-controls { position: absolute; top: 20px; left: 440px; display: flex; gap: 8px; align-items: flex-start; pointer-events: auto; z-index: 4; }
-.map-menu > summary { min-height: 44px; padding: 12px 14px; border: 1px solid var(--line); background: #0b141c; border-radius: 0; color: var(--text); font-size: .875rem; cursor: pointer; list-style: none; }
+.map-menu > summary, .map-toolbar-link { min-height: 44px; padding: 12px 14px; border: 1px solid var(--line); background: #0b141c; border-radius: 0; color: var(--text); font-size: .875rem; cursor: pointer; list-style: none; }
 .map-menu > summary::-webkit-details-marker { display: none; }
 .map-menu { position: relative; }
 .map-menu-content { position: absolute; top: 54px; left: 0; display: grid; min-width: 195px; gap: 8px; background: #0b141c; border: 1px solid var(--line); border-radius: 0; padding: 10px; box-shadow: 0 12px 30px #0008; }
 .map-menu-content button { text-align: left; padding: 10px; }
 .map-menu-content .checkbox-field { min-height: 44px; font-size: .875rem; }
+.map-toolbar-link { text-decoration: none; white-space: nowrap; }
+.map-toolbar-link:hover { border-color: var(--accent); }
 .sheet-toggle { display: none; }
 @media (max-width: 1000px) {
   .map-controls { left: auto; right: 76px; }
-  .map-menu > summary { padding: 12px 10px; }
+  .map-menu > summary, .map-toolbar-link { padding: 12px 10px; }
   .map-menu-content { left: auto; right: 0; }
 }
 @media (max-width: 900px) {
@@ -1309,9 +1312,10 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   .interface-layer { height: 100dvh; min-height: 0; padding: 0; }
   .route-panel { position: absolute; bottom: 0; left: 0; width: 100%; max-height: 62dvh; border-radius: 0; padding: 0 20px 16px; }
   .route-panel:not(.route-details-panel) { height: 62dvh; max-height: 62dvh; }
-  .route-panel:not(.route-details-panel).is-collapsed { height: 120px; max-height: 120px; }
-  .route-panel.is-collapsed { max-height: 120px; overflow: hidden; }
+  .route-panel:not(.route-details-panel).is-collapsed { height: 50px; max-height: 50px; }
+  .route-panel.is-collapsed { max-height: 50px; overflow: hidden; }
   .route-panel.is-collapsed #navigator-body { display: none; }
+  .route-panel .planner-header { display: block; }
   .sheet-toggle { display: block; min-height: 32px; margin: 0 auto; padding: 4px 12px; color: var(--accent); border: 0; background: transparent; }
   .route-panel .brand-row { padding-right: 0; min-height: 48px; }
   .route-panel .about-link { display: inline; }
@@ -1323,13 +1327,13 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 }
 @media (max-width: 440px) {
   .map-controls { right: 64px; flex-wrap: wrap; }
-  .map-menu > summary { font-size: .8rem; padding: 10px 8px; min-height: 42px; }
+  .map-menu > summary, .map-toolbar-link { font-size: .8rem; padding: 10px 8px; min-height: 42px; }
   .route-panel .planner-header { margin: 0 -20px 16px; padding: 0 20px; }
 }
 
 /* Keep the mission-console geometry while preserving readable trip content. */
 .route-panel .field-group > span, .metric-disclosure > summary,
-.disclosure > summary, .map-menu > summary {
+.disclosure > summary, .map-menu > summary, .map-toolbar-link {
   text-transform: uppercase;
   letter-spacing: .07em;
   font-weight: 600;

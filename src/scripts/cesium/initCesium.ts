@@ -1154,8 +1154,6 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
 
   targetSelect?.addEventListener("change", () => {
     updateDestinationUI();
-    if (targetSelect.value.startsWith("lunar") || targetSelect.value === "moon") focusMoon(viewer);
-    else if (targetSelect.value === "iss" && liveIssEntity) focusIss(viewer);
   });
 
   launchSiteSelect?.addEventListener("change", () => {
