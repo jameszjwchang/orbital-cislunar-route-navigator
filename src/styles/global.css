@@ -1,6 +1,12 @@
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+
 :root {
   color-scheme: dark;
-  font-family: Arial, Helvetica, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: var(--font-sans);
   --bg: #020304;
   --panel: rgba(5, 8, 11, 0.92);
   --panel-strong: rgba(8, 12, 16, 0.97);
@@ -28,6 +34,9 @@ body {
 }
 
 body {
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.5;
   overflow: hidden;
 }
 
@@ -45,8 +54,8 @@ button {
   color: var(--text);
   cursor: pointer;
   font-size: 0.69rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   transition: border-color 180ms ease, background 180ms ease, color 180ms ease;
 }
@@ -174,14 +183,14 @@ a:focus-visible {
 
 .brand-lockup strong {
   font-size: 0.72rem;
-  letter-spacing: 0.24em;
+  letter-spacing: 0.06em;
 }
 
 .brand-lockup small {
   color: var(--soft);
-  font-size: 0.47rem;
-  font-weight: 700;
-  letter-spacing: 0.18em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
 }
 
 .brand-mark {
@@ -217,9 +226,9 @@ a:focus-visible {
 .about-link,
 .back-link {
   color: var(--muted);
-  font-size: 0.61rem;
-  font-weight: 700;
-  letter-spacing: 0.11em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-decoration: none;
   text-transform: uppercase;
   transition: color 160ms ease;
@@ -242,9 +251,9 @@ a:focus-visible {
 .eyebrow {
   margin: 0;
   color: var(--muted);
-  font-size: 0.61rem;
-  font-weight: 700;
-  letter-spacing: 0.16em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -256,17 +265,17 @@ p {
 
 h1,
 h2 {
-  font-family: "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
-  font-stretch: condensed;
-  text-transform: uppercase;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  text-transform: none;
 }
 
 h1 {
   margin-bottom: 0;
-  font-size: clamp(2.1rem, 4vw, 2.7rem);
-  font-weight: 800;
+  font-size: clamp(1.375rem, 4vw, 1.75rem);
+  font-weight: 600;
   letter-spacing: -0.045em;
-  line-height: 0.94;
+  line-height: 1.2;
 }
 
 h2 {
@@ -286,9 +295,9 @@ h2 {
   gap: 9px;
   margin: 5px 0 -2px;
   color: var(--text);
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -307,9 +316,9 @@ h2 {
   display: grid;
   gap: 7px;
   color: var(--muted);
-  font-size: 0.63rem;
-  font-weight: 700;
-  letter-spacing: 0.09em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -347,7 +356,7 @@ h2 {
 
 .field-hint {
   color: var(--soft);
-  font-size: 0.56rem;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1.35;
@@ -390,9 +399,9 @@ h2 {
   padding: 13px 36px 13px 13px;
   color: var(--muted);
   cursor: pointer;
-  font-size: 0.64rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   list-style: none;
   text-transform: uppercase;
 }
@@ -432,7 +441,7 @@ h2 {
 .advanced-parameters p,
 .muted-copy {
   color: var(--soft);
-  font-size: 0.68rem;
+  font-size: 0.6875rem;
   line-height: 1.5;
 }
 
@@ -441,7 +450,7 @@ h2 {
   background: rgba(255, 88, 64, 0.1);
   color: #ffd1c7;
   padding: 11px;
-  font-size: 0.68rem;
+  font-size: 0.6875rem;
   line-height: 1.5;
 }
 
@@ -559,16 +568,16 @@ h2 {
   width: 100%;
   padding: 0;
   color: var(--text);
-  font-size: 0.64rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   line-height: 1.35;
   text-transform: uppercase;
 }
 
 .profile-mode-selector legend small {
   color: var(--soft);
-  font-size: 0.54rem;
+  font-size: 0.6875rem;
   letter-spacing: 0.06em;
   text-align: right;
 }
@@ -604,8 +613,8 @@ h2 {
 }
 
 .profile-mode-options span {
-  font-size: 0.58rem;
-  font-weight: 700;
+  font-size: 0.6875rem;
+  font-weight: 600;
   letter-spacing: 0.035em;
   line-height: 1.25;
   text-transform: uppercase;
@@ -684,14 +693,14 @@ h2 {
 
 .launch-window-button span {
   color: var(--accent);
-  font-size: 0.66rem;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
 }
 
 .launch-window-button small {
   grid-column: 1 / -1;
   color: var(--soft);
-  font-size: 0.6rem;
+  font-size: 0.6875rem;
   letter-spacing: 0.02em;
 }
 
@@ -702,8 +711,8 @@ h2 {
 
 .view-controls h2 {
   font-family: inherit;
-  font-size: 0.64rem;
-  letter-spacing: 0.1em;
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
 }
 
 .camera-actions {
@@ -734,9 +743,9 @@ h2 {
   padding: 12px 0 2px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 0.58rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -767,7 +776,7 @@ h2 {
   color: var(--accent-bright);
   font-size: inherit;
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: 600;
   text-align: right;
 }
 
@@ -789,7 +798,7 @@ h2 {
   color: var(--text);
   font-size: inherit;
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: 600;
   text-align: right;
 }
 
@@ -831,9 +840,9 @@ h2 {
   margin-bottom: 10px;
   color: var(--text);
   content: "MODEL OUTPUT";
-  font-size: 0.64rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
 }
 
 .result-metric {
@@ -851,16 +860,16 @@ h2 {
 
 .result-metric span {
   color: var(--soft);
-  font-size: 0.57rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   line-height: 1.4;
   text-transform: uppercase;
 }
 
 .result-metric strong {
   color: var(--text);
-  font-size: 0.68rem;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
   line-height: 1.45;
   text-align: right;
@@ -1011,9 +1020,9 @@ h2 {
 
 .performance-grid dt {
   color: var(--soft);
-  font-size: 0.58rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -1033,9 +1042,9 @@ h2 {
   align-items: center;
   gap: 22px;
   color: rgba(255, 255, 255, 0.55);
-  font-size: 0.53rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -1072,8 +1081,8 @@ h2 {
 }
 
 .about-hero h1 {
-  font-size: clamp(3rem, 7vw, 6.2rem);
-  line-height: 0.88;
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  line-height: 1.2;
 }
 
 .about-hero p {
@@ -1221,12 +1230,12 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel .planner-header { display: none; margin: 0 -20px 18px; padding: 0 20px; position: sticky; top: 0; background: #080d12; z-index: 2; }
 .route-panel .brand-row { min-height: 62px; }
 .route-panel .brand-lockup strong { font-size: .9rem; }
-.route-panel .brand-lockup small { font-size: .65rem; letter-spacing: .1em; color: var(--muted); }
+.route-panel .brand-lockup small { font-size: 0.6875rem; letter-spacing: 0.06em; color: var(--muted); }
 .route-panel .about-link { font-size: .75rem; letter-spacing: 0; text-transform: none; }
-.route-panel button, .map-controls button { font-size: .875rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; border-radius: 0; }
-.route-panel h2 { font-family: "Arial Narrow", "Helvetica Neue", Arial, sans-serif; text-transform: uppercase; font-size: 1.15rem; font-weight: 600; letter-spacing: -.02em; }
+.route-panel button, .map-controls button { font-size: .875rem; font-weight: 500; text-transform: none; letter-spacing: 0; border-radius: 0; }
+.route-panel h2 { font-family: var(--font-sans); text-transform: none; font-size: 1.125rem; font-weight: 600; letter-spacing: -.015em; }
 .route-panel .field-group { font-size: .875rem; text-transform: none; letter-spacing: 0; font-weight: 500; gap: 8px; }
-.route-panel .field-group select, .route-panel .field-group input { border-radius: 0; font-size: 1rem; font-weight: 400; min-width: 0; min-height: 46px; padding: 10px; }
+.route-panel .field-group select, .route-panel .field-group input { border-radius: 0; font-size: .875rem; font-weight: 500; min-width: 0; min-height: 46px; padding: 10px; }
 .route-panel .field-group select { appearance: none; padding-right: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23f3f5f7' stroke-width='1.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
 .route-panel .field-hint, .route-panel .muted-copy, .route-panel .advanced-parameters p { font-size: .8rem; color: #a8b5bf; line-height: 1.5; letter-spacing: 0; font-weight: 400; }
 .trip-endpoints { display: grid; gap: 16px; }
@@ -1247,7 +1256,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel .advanced-parameters { border-radius: 0; }
 .route-panel .advanced-parameters summary { font-size: .875rem; letter-spacing: 0; text-transform: none; font-weight: 500; }
 .route-panel .parameter-grid { grid-template-columns: 1fr; }
-.route-panel .calculate-button { min-height: 48px; background: var(--text); border-color: var(--text); color: #050607; font-size: 1rem; }
+.route-panel .calculate-button { min-height: 48px; background: var(--text); border-color: var(--text); color: #050607; font-size: .875rem; }
 .route-panel .calculate-button::before { display: none; }
 .route-panel .calculate-button:hover { background: #101419; color: var(--text); }
 .route-panel .calculate-button[aria-busy="true"] { background: var(--text); border-color: var(--text); color: #050607; cursor: default; opacity: 1; }
@@ -1263,7 +1272,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel .launch-window-list { gap: 10px; }
 .route-panel .launch-window-button { text-transform: none; letter-spacing: 0; grid-template-columns: 1fr; gap: 7px; padding: 16px; overflow: hidden; background: rgba(9, 13, 17, .88); border-radius: 0; }
 .route-panel .launch-window-button.is-selected { background: rgba(88, 215, 255, .08); }
-.route-panel .launch-window-button strong { font-size: 1.1rem; letter-spacing: 0; }
+.route-panel .launch-window-button strong { font-size: 1rem; font-weight: 600; letter-spacing: 0; }
 .route-panel .launch-window-button span { font-weight: 400; font-size: .875rem; color: var(--text); }
 .route-panel .launch-window-button small { font-size: .8rem; line-height: 1.5; color: var(--muted); letter-spacing: 0; }
 .trip-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
@@ -1331,13 +1340,22 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   .route-panel .planner-header { margin: 0 -20px 16px; padding: 0 20px; }
 }
 
-/* Keep the mission-console geometry while preserving readable trip content. */
-.route-panel .field-group > span, .metric-disclosure > summary,
-.disclosure > summary, .map-menu > summary, .map-toolbar-link {
+/* Uppercase is reserved for compact scientific labels. */
+.route-panel .field-group > span,
+.vehicle-picker > summary > span:first-child {
+  font-size: .6875rem;
   text-transform: uppercase;
-  letter-spacing: .07em;
+  letter-spacing: .06em;
   font-weight: 600;
 }
+.disclosure > summary, .metric-disclosure > summary { font-weight: 600; }
+.map-menu > summary, .map-toolbar-link { font-weight: 500; letter-spacing: 0; }
+.vehicle-picker > summary strong, .change-label {
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.change-label { font-size: .75rem; }
 .route-panel .journey-stages button { text-transform: none; letter-spacing: 0; }
 .ascent-advisory { margin: 10px 0 18px; border-left: 2px solid var(--warm); padding: 0 12px; color: #edc999; }
 .ascent-advisory summary { cursor: pointer; padding: 10px 0; font-size: .875rem; line-height: 1.5; }
@@ -1373,3 +1391,23 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   .route-details-panel { top: auto; bottom: 0; left: 0; width: 100%; max-height: 62dvh; z-index: 5; }
   .has-route-details .map-controls { left: 12px; }
 }
+
+/* Tabular, monospaced figures keep scientific readouts easy to compare. */
+.route-panel input[type="number"],
+.route-panel input[type="datetime-local"],
+.route-panel .result-metric strong:not(#route-status):not(#model-type):not(#assumption-level):not(#launch-result),
+#iss-model-time,
+.performance-grid dd {
+  font-family: var(--font-mono);
+  font-size: .75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+strong { font-weight: 600; }
+.assumption-list strong { font-size: .8125rem; text-transform: none; letter-spacing: 0; }
+.assumption-list span, .about-grid p { font-size: .8125rem; }
+.iss-tracking-heading > span { font-size: 1rem; font-weight: 600; }
+.iss-tracking-legend { font-size: .6875rem; }
+.route-panel .journey-heading h2 { font-size: 1.25rem; }
+.performance-grid dt { letter-spacing: .04em; }

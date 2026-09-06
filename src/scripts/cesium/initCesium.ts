@@ -260,6 +260,8 @@ if (container) {
 }
 
 async function initializeCesium(target: HTMLElement): Promise<void> {
+  // Cesium rasterizes labels into an atlas, so load the font before creating them.
+  await document.fonts.load('500 14px "Inter Variable"').catch(() => undefined);
   if (target.dataset.cesiumInitialized === "true") {
     return;
   }
@@ -938,7 +940,7 @@ function createLaunchSiteMarkers(viewer: Viewer): Map<string, Entity> {
       label: {
         text: site.name,
         fillColor: Color.WHITE,
-        font: "600 14px Arial, sans-serif",
+        font: "500 14px Inter Variable, sans-serif",
         outlineColor: Color.BLACK,
         outlineWidth: 2,
         pixelOffset: new Cartesian2(0, -18),
@@ -1559,7 +1561,7 @@ function drawRoute(viewer: Viewer, route: RouteResult): void {
       label: {
         text: "ISS • TRANSFER",
         fillColor: Color.WHITE,
-        font: "600 14px Arial, sans-serif",
+        font: "500 14px Inter Variable, sans-serif",
         outlineColor: Color.BLACK,
         outlineWidth: 2,
         pixelOffset: new Cartesian2(0, -18),
@@ -1682,7 +1684,7 @@ function addRendezvousMarker(viewer: Viewer, position: Cartesian3): void {
     label: {
       text: "ISS • MODELED INTERCEPT",
       fillColor: ISS_RENDEZVOUS_MARKER_COLOR,
-      font: "700 14px Arial, sans-serif",
+      font: "500 14px Inter Variable, sans-serif",
       outlineColor: Color.BLACK,
       outlineWidth: 2,
       pixelOffset: new Cartesian2(18, 0),
@@ -2368,7 +2370,7 @@ function drawIssTracker(
       label: {
         text: "ISS • ESTIMATED",
         fillColor: Color.WHITE,
-        font: "700 14px Arial, sans-serif",
+        font: "500 14px Inter Variable, sans-serif",
         outlineColor: Color.BLACK,
         outlineWidth: 2,
         pixelOffset: new Cartesian2(0, -34),
