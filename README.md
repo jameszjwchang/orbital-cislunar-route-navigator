@@ -1,19 +1,5 @@
 # Orbital Cislunar Route Navigator
-
-An interactive 3D route planner that turns public orbital data and simplified
-launch-vehicle physics into calculated Earth-to-ISS trajectory options.
-
-**[Launch the live demo](https://jameszjwchang.github.io/orbital-cislunar-route-navigator/)** ·
-**[Read the mission brief](https://jameszjwchang.github.io/orbital-cislunar-route-navigator/about/)**
-
 ![Calculated Earth-to-ISS route with ranked launch profiles shown beside the 3D trajectory](docs/readme-hero.png)
-
-**Project status:** The Earth-to-ISS route is a physics-backed educational model.
-The Earth-to-Moon route is still a clearly labeled conceptual visualization.
-This is not mission-control, launch-guidance, or docking software.
-
-Built by James Chang as a solo project to explore scientific software design,
-numerical astrodynamics, typed web applications, and interactive 3D visualization.
 
 ## What it does
 
@@ -95,29 +81,6 @@ the deployment refreshes CelesTrak data on a two-hour schedule, and
 `satellite.js` performs SGP4 propagation locally in the browser. The displayed
 ISS position is therefore a modeled estimate, not live telemetry.
 
-## Validation
-
-As of August 29, 2026, the test suite contains **87 passing tests across 10 test
-files**, and the production build completes with no Astro or TypeScript
-diagnostics.
-
-Automated coverage includes:
-
-- analytical circular-orbit, vis-viva, Hohmann, plane-change, rocket-equation,
-  and standard-atmosphere reference values;
-- WGS-84 geometry, Earth J2 propagation, and universal-variable Lambert cases;
-- ISS state plausibility, orbital-plane crossings, and time-aware propagation;
-- staged ascent, integration-step convergence, lift-off rejection, staging,
-  insertion, acceleration, and Max-Q reporting;
-- parking-orbit candidate search, periapsis screening, ranking behavior, and
-  propellant feasibility; and
-- position/velocity/time/mass continuity, transfer metrics, and final ISS
-  intercept-position matching.
-
-These tests check numerical implementation, invariants, and known reference
-cases. They do not establish operational trajectory accuracy or certify the
-incomplete public vehicle data used by the model.
-
 ## Scientific boundaries
 
 The ISS route is intentionally an educational engineering model:
@@ -136,12 +99,7 @@ The ISS route is intentionally an educational engineering model:
 - Higher gravity harmonics, long-duration drag, cislunar transfer physics, lunar
   orbit insertion, powered descent, and lunar surface routing remain future work.
 
-## Run locally
-
-### Prerequisites
-
-- Node.js 22.12 or newer
-- npm 9.6.5 or newer
+## To Run
 
 ```sh
 npm ci
