@@ -11,8 +11,8 @@ import RouteDetails from "./RouteDetails.astro";
     <button type="button" class="sheet-toggle" aria-expanded="true" aria-controls="navigator-body">Minimize planner</button>
   </header>
   <div id="navigator-body">
+    <div id="plan-view" class="navigator-page">
     <p id="planner-notice" class="planner-notice" role="status" aria-live="polite" hidden></p>
-    <div id="plan-view">
       <form class="route-form" aria-label="Plan a trip">
         <div class="trip-endpoints">
           <label class="field-group" for="launch-site"><span>From</span><select id="launch-site" name="launchSiteId">{SPACEPORTS.map(site => <option value={site.id} selected={site.id === "kennedy-space-center"}>{site.name}</option>)}</select></label>
@@ -44,11 +44,10 @@ import RouteDetails from "./RouteDetails.astro";
       </form>
       <RouteChoices />
     </div>
-  </div>
-</aside>
-
-<aside id="details-view" class="control-panel route-panel route-details-panel" aria-label="Journey details" tabindex="-1" hidden>
-  <header class="details-panel-header"><h2>Journey details</h2><button type="button" data-close-details aria-label="Close journey details">Close ×</button></header>
+    <section id="details-view" class="navigator-page" aria-label="Journey details" tabindex="-1" inert aria-hidden="true">
+  <header class="details-panel-header"><button type="button" data-close-details aria-label="Back to route choices">← Back</button><h2>Journey details</h2></header>
   <div class="trip-summary"><strong data-trip-summary></strong><p class="muted-copy" data-vehicle-summary></p></div>
   <RouteDetails />
+    </section>
+  </div>
 </aside>

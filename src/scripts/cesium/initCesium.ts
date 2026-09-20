@@ -965,8 +965,13 @@ function updateNavigator(event: NavigatorEvent): void {
   const panel = document.getElementById("details-view");
   if (!panel) return;
   const hadFocus = panel.contains(document.activeElement);
-  panel.hidden = !navigatorState.detailsOpen;
-  document.querySelector(".interface-layer")?.classList.toggle("has-route-details", navigatorState.detailsOpen);
+  const plan = document.getElementById("plan-view");
+  if (!plan) return;
+  const open = navigatorState.detailsOpen;
+  document.getElementById("navigator-body")?.classList.toggle("is-showing-details", open);
+  panel.inert = !open;
+  plan.inert = open;
+  (open ? panel : plan).removeAttribute("aria-hidden");
   if (event.type === "select") {
     panel.scrollTo({ top: 0 });
     panel.focus({ preventScroll: true });
@@ -975,6 +980,8 @@ function updateNavigator(event: NavigatorEvent): void {
       ?? document.querySelector<HTMLButtonElement>(".calculate-button");
     trigger?.focus({ preventScroll: true });
   }
+  panel.setAttribute("aria-hidden", String(!open));
+  plan.setAttribute("aria-hidden", String(open));
 }
 
 function setPlannerNotice(message: string, error = false): void {
@@ -1009,7 +1016,7 @@ function updateDestinationUI(): void {
 }
 
 function formatTripDate(value: string): string {
-  return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", hour12: false }).format(new Date(value)) + " UTC";
+  return formatDateTimeUtc(value).slice(0, 16);
 }
 
 function updateJourney(route: RouteResult): void {
@@ -1034,13 +1041,13 @@ function updateJourney(route: RouteResult): void {
   setText("journey-advisory-title", advisoryTitle);
   setText("journey-advisory-detail", launch?.warning ?? "");
   const stages = document.getElementById("journey-stages");
-  const labels: Record<string, [string, string]> = {
-    "launch-ascent": ["Launch", "Ascend from the selected site into parking orbit."],
-    "parking-orbit-coast": ["Wait in orbit", "Align the spacecraft’s timing with the ISS (phasing)."],
-    "parking-orbit": ["Parking orbit", "Prepare for departure."],
-    "transfer": ["Transfer", "Depart parking orbit and coast toward the ISS."],
-    "orbit-insertion": ["Match velocity", "Complete the modeled intercept. Docking is excluded."],
-    "lunar-transfer": ["Conceptual Moon arc", "Visualization geometry only; no flight solution."]
+  const labels: Record<string, string> = {
+    "launch-ascent": "Launch",
+    "parking-orbit-coast": "Phasing",
+    "parking-orbit": "Parking orbit",
+    "transfer": "Transfer",
+    "orbit-insertion": "Match velocity",
+    "lunar-transfer": "Conceptual Moon arc"
   };
   stages?.replaceChildren(...route.legs.map(leg => {
     const item = document.createElement("li");
@@ -1048,8 +1055,8 @@ function updateJourney(route: RouteResult): void {
     button.type = "button";
     button.dataset.legId = leg.id;
     button.setAttribute("aria-pressed", "false");
-    const [label, description] = labels[leg.type] ?? [leg.name, "Explore this portion of the journey."];
-    button.append(createTextElement("strong", conceptual ? label : `${label} · ${formatDuration(leg.metrics.durationSeconds)}`), createTextElement("span", description));
+    const label = labels[leg.type] ?? leg.name;
+    button.append(createTextElement("strong", conceptual ? label : `${label} · ${formatDuration(leg.metrics.durationSeconds)}`));
     item.append(button);
     return item;
   }));

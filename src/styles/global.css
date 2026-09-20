@@ -9,8 +9,8 @@
   font-family: var(--font-sans);
   --bg: #020304;
   --panel: rgba(5, 8, 11, 0.92);
-  --overlay-background: rgba(18, 18, 18, .8);
-  --overlay-radius: 12px;
+  --overlay-background: rgba(48, 48, 48, .4);
+  --overlay-radius: 0;
   --planner-width: 320px;
   --panel-strong: rgba(8, 12, 16, 0.97);
   --line: rgba(255, 255, 255, 0.14);
@@ -53,7 +53,7 @@ button {
   min-height: 42px;
   border: 1px solid var(--line-strong);
   border-radius: 0;
-  background: rgba(9, 13, 17, 0.88);
+  background: rgba(40, 40, 40, 0.44);
   color: var(--text);
   cursor: pointer;
   font-size: 0.69rem;
@@ -331,7 +331,7 @@ h2 {
   min-height: 43px;
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 0;
-  background: rgba(1, 3, 5, 0.72);
+  background: rgba(32, 32, 32, 0.36);
   color: var(--text);
   padding: 0 12px;
   font-size: 0.78rem;
@@ -349,7 +349,7 @@ h2 {
 .field-group select:focus,
 .field-group input:focus {
   border-color: var(--accent);
-  background: rgba(7, 16, 21, 0.96);
+  background: rgba(48, 48, 48, 0.48);
 }
 
 .field-group input:disabled {
@@ -624,7 +624,7 @@ h2 {
 }
 
 .profile-mode-options label:has(input:checked) {
-  background: rgba(88, 215, 255, 0.12);
+  background: rgba(200, 200, 200, 0.06);
   box-shadow: inset 0 -2px 0 var(--accent);
   color: var(--text);
 }
@@ -682,7 +682,7 @@ h2 {
 
 .launch-window-button.is-selected {
   border-color: rgba(88, 215, 255, 0.72);
-  background: rgba(88, 215, 255, 0.1);
+  background: rgba(200, 200, 200, 0.05);
 }
 
 .launch-window-button.is-selected::before {
@@ -730,7 +730,7 @@ h2 {
 
 .camera-actions button[aria-pressed="true"] {
   border-color: rgba(88, 215, 255, 0.72);
-  background: rgba(88, 215, 255, 0.12);
+  background: rgba(200, 200, 200, 0.06);
   box-shadow: inset 0 -2px 0 var(--accent);
   color: var(--accent-bright);
 }
@@ -1230,7 +1230,7 @@ h2 {
 button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel { width: min(var(--planner-width), calc(100vw - 40px)); display: block; border: 0; border-radius: var(--overlay-radius); padding: 16px; background: var(--overlay-background); box-shadow: none; backdrop-filter: none; }
 .route-panel:not(.route-details-panel) { height: auto; max-height: calc(100dvh - 40px); }
-.route-panel .planner-header { display: none; margin: 0 -20px 18px; padding: 0 20px; position: sticky; top: 0; background: #080d12; z-index: 2; }
+.route-panel .planner-header { display: none; margin: 0 -20px 18px; padding: 0 20px; position: sticky; top: 0; background: rgba(48, 48, 48, .5); z-index: 2; }
 .route-panel .brand-row { min-height: 62px; }
 .route-panel .brand-lockup strong { font-size: .9rem; }
 .route-panel .brand-lockup small { font-size: 0.6875rem; letter-spacing: 0.06em; color: var(--muted); }
@@ -1261,10 +1261,10 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel .parameter-grid { grid-template-columns: 1fr; }
 .route-panel .calculate-button { min-height: 48px; background: var(--text); border-color: var(--text); color: #050607; font-size: .875rem; }
 .route-panel .calculate-button::before { display: none; }
-.route-panel .calculate-button:hover { background: #101419; color: var(--text); }
+.route-panel .calculate-button:hover { background: rgba(56, 56, 56, .5); color: var(--text); }
 .route-panel .calculate-button[aria-busy="true"] { background: var(--text); border-color: var(--text); color: #050607; cursor: default; opacity: 1; }
-.planner-notice { margin: 0 0 16px; padding: 12px; background: #112630; color: #bceaff; border-radius: 0; font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
-.planner-notice[data-error="true"] { background: #32221b; color: #ffd2a3; }
+.planner-notice { margin: 0 0 16px; padding: 12px; background: rgba(56, 56, 56, .5); color: #bceaff; border-radius: 0; font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.planner-notice[data-error="true"] { background: rgba(56, 56, 56, .5); color: #ffd2a3; }
 .route-choices { margin-top: 22px; display: grid; gap: 14px; }
 .choices-heading p { margin: 8px 0 0; }
 .route-panel .profile-mode-selector legend { font-size: .875rem; text-transform: none; letter-spacing: 0; margin-bottom: 8px; }
@@ -1273,8 +1273,8 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel .profile-mode-options span { font-size: .7rem; text-transform: none; letter-spacing: 0; font-weight: 500; }
 .route-panel .profile-mode-options label { min-height: 52px; }
 .route-panel .launch-window-list { gap: 10px; }
-.route-panel .launch-window-button { text-transform: none; letter-spacing: 0; grid-template-columns: 1fr; gap: 6px; padding: 12px; overflow: hidden; overflow-wrap: anywhere; background: rgba(9, 13, 17, .88); border-radius: 0; }
-.route-panel .launch-window-button.is-selected { background: rgba(88, 215, 255, .08); }
+.route-panel .launch-window-button { text-transform: none; letter-spacing: 0; grid-template-columns: 1fr; gap: 6px; padding: 12px; overflow: hidden; overflow-wrap: anywhere; background: rgba(40, 40, 40, .44); border-radius: 0; }
+.route-panel .launch-window-button.is-selected { background: rgba(200, 200, 200, .04); }
 .route-panel .launch-window-button strong { font-size: .875rem; font-weight: 600; letter-spacing: 0; }
 .route-panel .launch-window-button span { font-weight: 400; font-size: .75rem; color: var(--text); }
 .route-panel .launch-window-button small { font-size: .7rem; line-height: 1.5; color: var(--muted); letter-spacing: 0; }
@@ -1290,8 +1290,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .journey-stages li { counter-increment: stage; position: relative; padding-left: 32px; }
 .journey-stages li::before { content: counter(stage); position: absolute; left: 0; top: 13px; color: var(--accent); font-size: .875rem; }
 .journey-stages button { display: grid; gap: 6px; width: 100%; text-align: left; padding: 12px; background: transparent; border-color: transparent; }
-.journey-stages button:hover, .journey-stages button[aria-pressed="true"] { background: rgba(88, 215, 255, .08); border-color: var(--accent); }
-.journey-stages button span { color: var(--muted); font-size: .8rem; line-height: 1.5; }
+.journey-stages button:hover, .journey-stages button[aria-pressed="true"] { background: rgba(200, 200, 200, .04); border-color: var(--accent); }
 .metric-disclosure { border-top: 1px solid var(--line); }
 .metric-disclosure summary { padding: 16px 0; font-size: .875rem; cursor: pointer; }
 .route-panel .result-metric { grid-template-columns: 1fr; gap: 6px; }
@@ -1307,7 +1306,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .map-menu > summary, .map-toolbar-link { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 44px; padding: 10px 14px; border: 0; background: var(--overlay-background); border-radius: var(--overlay-radius); color: var(--text); font-size: .875rem; cursor: pointer; list-style: none; }
 .map-menu > summary::-webkit-details-marker { display: none; }
 .map-menu { position: relative; }
-.map-menu-content { position: absolute; top: 54px; left: 0; display: grid; min-width: 195px; gap: 8px; background: #0b141c; border: 1px solid var(--line); border-radius: 0; padding: 10px; box-shadow: 0 12px 30px #0008; }
+.map-menu-content { position: absolute; top: 54px; left: 0; display: grid; min-width: 195px; gap: 8px; background: rgba(48, 48, 48, .5); border: 1px solid var(--line); border-radius: 0; padding: 10px; box-shadow: 0 12px 30px #0008; }
 .map-menu-content button { text-align: left; padding: 10px; }
 .map-menu-content .checkbox-field { min-height: 44px; font-size: .875rem; }
 .map-toolbar-link { text-decoration: none; white-space: nowrap; }
@@ -1371,28 +1370,35 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   .map-controls .iss-menu .iss-menu-content { left: 0; right: auto; }
 }
 
-/* Selected journeys open beside the persistent trip planner. */
-.route-details-panel {
-  position: absolute;
-  top: 20px;
-  left: calc(var(--planner-width) + 32px);
-  padding: 20px 20px 16px;
-  width: min(360px, calc(100vw - var(--planner-width) - 52px));
+/* Two pages share one clipped sidebar; each keeps its own scroll position. */
+.route-panel { overflow: hidden; padding: 0; scrollbar-gutter: auto; }
+#navigator-body { position: relative; overflow: hidden; }
+.navigator-page {
+  position: relative;
+  width: 100%;
+  min-width: 0;
   max-height: calc(100dvh - 40px);
-  background: var(--overlay-background);
-  z-index: 3;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  padding: 16px;
+  transition: transform 300ms cubic-bezier(.22, .61, .36, 1), visibility 0s 300ms;
 }
-.details-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: 0; z-index: 2; margin: 0 -20px 18px; padding: 16px 20px; background: rgba(8, 18, 26, .94); border-bottom: 1px solid var(--line); }
+#plan-view { transform: translateX(0); visibility: visible; transition-delay: 0s; }
+#details-view { position: absolute; inset: 0; transform: translateX(100%); visibility: hidden; }
+.is-showing-details #plan-view { position: absolute; inset: 0; transform: translateX(-100%); visibility: hidden; transition-delay: 0s, 300ms; }
+.is-showing-details #details-view { position: relative; transform: translateX(0); visibility: visible; transition-delay: 0s; }
+.details-panel-header { display: flex; align-items: center; gap: 12px; position: sticky; top: -16px; z-index: 2; margin: -16px -16px 18px; padding: 12px 16px; background: rgba(48, 48, 48, .47); border-bottom: 1px solid var(--line); }
 .details-panel-header h2 { margin: 0; }
-.details-panel-header button { padding: 8px; color: var(--accent); background: transparent; }
-.has-route-details .map-controls { left: calc(var(--planner-width) + 412px); }
-@media (max-width: 1200px) and (min-width: 901px) {
-  .has-route-details .map-controls { left: auto; right: 76px; }
-  .route-details-panel { top: 78px; max-height: calc(100dvh - 98px); }
-}
+.details-panel-header button { padding: 8px 0; color: var(--accent); background: transparent; border: 0; white-space: nowrap; }
 @media (max-width: 900px) {
-  .route-details-panel { top: auto; bottom: 0; left: 0; width: 100%; max-height: 62dvh; z-index: 5; }
-  .has-route-details .map-controls { left: 12px; }
+  .route-panel .planner-header { margin: 0; padding: 0; }
+  .navigator-page { max-height: calc(62dvh - 32px); padding: 16px 20px; }
+  .details-panel-header { margin-right: -20px; margin-left: -20px; padding-right: 20px; padding-left: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .navigator-page { transition: none; }
 }
 
 /* Tabular, monospaced figures keep scientific readouts easy to compare. */
