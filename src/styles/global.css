@@ -1420,3 +1420,97 @@ strong { font-weight: 600; }
 .iss-tracking-legend { font-size: .6875rem; }
 .route-panel .journey-heading h2 { font-size: 1.25rem; }
 .performance-grid dt { letter-spacing: .04em; }
+
+/* Keep the instruments on the same black canvas as the globe. */
+.app-shell {
+  --planner-width: 334px;
+  --panel: #111;
+  --panel-strong: #161616;
+  --overlay-background: #000;
+  --line: #333;
+  --line-strong: #555;
+  --text: #eee;
+  --muted: #bbb;
+  --soft: #aaa;
+  --accent: #eee;
+  --accent-bright: #fff;
+  background: black;
+}
+.app-shell::after { display: none; }
+.route-panel .trip-endpoints .field-group { grid-template-columns: 1fr; }
+.route-panel .field-group { gap: 4px; }
+.route-panel .field-group > span, .vehicle-picker > summary > span:first-child {
+  font-size: .8125rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--muted);
+}
+.route-panel .field-group select, .route-panel .field-group input {
+  background-color: #181818;
+  border: none;
+  min-height: 36px;
+  padding-block: 7px;
+  font-weight: 400;
+  font-size: .8125rem;
+}
+.route-panel .field-group :is(input,select):hover { background-color: #242424; }
+.trip-endpoints, .disclosure-body { gap: 12px; }
+.disclosure-body { padding-bottom: 0; }
+.disclosure { border: none; padding: 0; }
+.disclosure > summary { padding: 8px 0; font-weight: 500; }
+.route-panel .checkbox-field, .route-panel .advanced-parameters summary { font-size: .8125rem; }
+.route-panel .field-hint, .route-panel .muted-copy, .route-panel .advanced-parameters p { font-size: .75rem; color: #aaa; }
+.route-panel .advanced-parameters { border: none; background: none; }
+.advanced-parameters summary { padding: 8px 26px 8px 0; }
+.advanced-parameters summary::after { right: 4px; }
+.route-panel .calculate-button { min-height: 40px; background: #ddd; color: #111; border: none; font-size: .8125rem; }
+.route-panel .calculate-button:hover { background: white; color: black; }
+.route-panel .profile-mode-options, .profile-mode-options label { border: none; }
+.route-panel .launch-window-button { background: transparent; border: none; padding: 10px 6px; }
+.route-panel .launch-window-button:is(:hover,.is-selected) { background: #191919; }
+.details-panel-header { background: black; }
+.map-controls { gap: 0; }
+.map-menu > summary, .map-toolbar-link { min-height: 40px; padding: 8px 11px; font-size: .8125rem; font-weight: 400; }
+.map-menu[open] > summary, .map-menu > summary:hover, .map-toolbar-link:hover,
+.disclosure > summary:hover, .advanced-parameters summary:hover { text-decoration: underline; text-underline-offset: 4px; }
+.map-menu-content { top: 40px; }
+.map-menu-content, .performance-panel, .assumptions-panel { background: var(--panel); border: none; box-shadow: none; }
+.map-menu-content button { border: none; background: transparent; }
+.map-menu-content button:hover { background: #222; }
+.assumptions-trigger, .performance-trigger { border: none; box-shadow: none; background: black; backdrop-filter: none; }
+.orbit-data {
+  position: absolute;
+  bottom: 42px;
+  left: calc(var(--planner-width) + 24px);
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  text-shadow: 0 1px 3px black;
+}
+.orbit-data h2, .orbit-data dt { margin: 0; font: 400 .75rem/1.6 var(--font-sans); color: var(--muted); }
+.orbit-data h2 span { display: block; }
+.orbit-data dl { display: flex; gap: 22px; margin: 0; }
+.orbit-data dd { margin: 0; font: 400 .8rem/1.6 var(--font-mono); min-width: 7ch; }
+@media (min-width: 901px) {
+  .interface-layer { padding: 0; }
+  .cesium-container { left: var(--planner-width); width: calc(100% - var(--planner-width)); }
+  .route-panel, .route-panel:not(.route-details-panel), .navigator-page { max-height: 100dvh; }
+  .navigator-page { padding: 24px; }
+  .map-controls { left: calc(var(--planner-width) + 12px); right: auto; }
+  .assumptions-popover { position: absolute; top: 18px; right: 20px; }
+}
+@media (max-width: 1020px) {
+  .orbit-data, .orbit-data dl { gap: 12px; }
+  .orbit-data { bottom: 76px; }
+}
+@media (max-width: 900px) {
+  .orbit-data { display: none; }
+  .route-panel .planner-header { background: black; }
+  .route-panel .sheet-toggle { min-height: 42px; font-size: .8125rem; }
+  .navigator-page { max-height: calc(62dvh - 42px); padding-top: 4px; }
+  .map-menu > summary, .map-toolbar-link { padding: 8px; font-size: .75rem; }
+  .route-panel .trip-endpoints .field-group { grid-template-columns: 84px minmax(0,1fr); }
+  .cesium-container { height: calc(100dvh - var(--sheet-height, 265px)); }
+  .map-controls { right: auto; width: max-content; max-width: calc(100vw - 70px); }
+}

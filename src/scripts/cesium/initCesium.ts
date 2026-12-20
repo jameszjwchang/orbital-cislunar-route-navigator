@@ -290,6 +290,7 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
     timeline: false,
     msaaSamples: 1
   });
+  if (viewer.scene.skyBox) viewer.scene.skyBox.show = false;
   const overviewLayer = createEarthOverviewLayer(viewer);
   viewer.imageryLayers.add(overviewLayer);
   const naturalEarthDetailLayer = createNaturalEarthLayer();
@@ -1093,6 +1094,20 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && navigatorState.detailsOpen) updateNavigator({ type: "close" });
   });
+  const parameters = document.querySelector<HTMLDetailsElement>("#trip-options");
+  const desktop = window.matchMedia("(min-width: 901px)");
+  if (parameters) {
+    parameters.open = desktop.matches;
+    desktop.addEventListener("change", () => {
+      parameters.open = desktop.matches && !!document.getElementById("route-choices")?.hidden;
+    });
+  }
+  const planner = document.querySelector<HTMLElement>(".route-panel");
+  if (planner) {
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--sheet-height", `${planner.offsetHeight}px`);
+    }).observe(planner);
+  }
   document.querySelector(".sheet-toggle")?.addEventListener("click", event => {
     const button = event.currentTarget as HTMLButtonElement;
     const collapsed = document.querySelector(".route-panel")?.classList.toggle("is-collapsed");
@@ -1298,12 +1313,17 @@ async function refreshLaunchSuggestions(_viewer: Viewer): Promise<void> {
       renderLaunchWindowButtons([{ id: route.id, departureTimeIso: route.departureTimeIso, launchAzimuthDegrees: 0, planeAlignmentErrorDegrees: 0, opportunity: "ascending-plane", profile: null }]);
     }
     if (readAutoLaunchWindow() && !route.launchWindows.some(window => window.profile !== null)) {
-      setPlannerNotice("No feasible journeys were found in the next 72 hours. Try another launch site or revise the trip options.", true);
+      setPlannerNotice("No feasible journeys were found in the next 72 hours. Try another launch site or revise the mission parameters.", true);
       return;
     }
     setPlannerNotice(route.routeType === "earth-to-moon" ? "Concept preview ready. Select it to explore the illustrative arc." : "");
     const choices = document.getElementById("route-choices");
-    if (choices) choices.hidden = false;
+    if (choices) {
+      const parameters = document.querySelector<HTMLDetailsElement>("#trip-options");
+      if (parameters) parameters.open = false;
+      choices.hidden = false;
+      choices.scrollIntoView({ block: "nearest" });
+    }
 
   } catch (error) {
     if (refreshSequence !== routeRefreshSequence) {
@@ -1456,7 +1476,7 @@ function setCalculateButtonLoading(isLoading: boolean): void {
 
   const status = getDestination(getSelect("target")?.value ?? "iss")?.status;
   button.disabled = isLoading || status === "unavailable";
-  label.textContent = isLoading ? "Finding routes…" : status === "unavailable" ? "Not implemented yet" : status === "conceptual" ? "Find concept preview" : "Find routes";
+  label.textContent = isLoading ? "Computing…" : status === "unavailable" ? "Not implemented yet" : status === "conceptual" ? "Show concept preview" : "Compute trajectories";
 
   if (isLoading) {
     button.setAttribute("aria-busy", "true");
@@ -2188,6 +2208,12 @@ async function initializeIssTracker(viewer: Viewer): Promise<void> {
 
   const updateStatus = (): void => {
     const now = JulianDate.toDate(viewer.clock.currentTime);
+    setText("scene-time", now.toISOString().slice(0, 19).replace("T", " "));
+    const position = estimateAvailable && liveIssEntity?.position?.getValue(viewer.clock.currentTime);
+    const location = position ? viewer.scene.globe.ellipsoid.cartesianToCartographic(position) : undefined;
+    setText("iss-lat", location ? `${CesiumMath.toDegrees(location.latitude).toFixed(2)}°` : "—");
+    setText("iss-lon", location ? `${CesiumMath.toDegrees(location.longitude).toFixed(2)}°` : "—");
+    setText("iss-alt", location ? `${(location.height / 1000).toFixed(1)} km` : "—");
     setText(
       "iss-model-time",
       estimateAvailable

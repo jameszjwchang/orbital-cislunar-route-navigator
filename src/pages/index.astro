@@ -21,14 +21,19 @@ import "@/styles/global.css";
 
       <div class="interface-layer">
         <RoutePanel />
-      <MapControls />
+        <MapControls />
         <AssumptionsPanel />
         <PerformancePanel />
 
-        <div class="viewport-status" aria-hidden="true">
-          <span>MODELED TRAJECTORY DISPLAY</span>
-          <span>EARTH / LEO / CISLUNAR</span>
-        </div>
+        <section class="orbit-data" aria-label="Modeled ISS position">
+          <h2>ISS estimate <span>SGP4</span></h2>
+          <dl>
+            <div><dt>Model time · UTC</dt><dd id="scene-time">—</dd></div>
+            <div><dt>Latitude</dt><dd id="iss-lat">—</dd></div>
+            <div><dt>Longitude</dt><dd id="iss-lon">—</dd></div>
+            <div><dt>Altitude</dt><dd id="iss-alt">—</dd></div>
+          </dl>
+        </section>
       </div>
     </main>
   </body>

@@ -13,16 +13,16 @@ import RouteDetails from "./RouteDetails.astro";
   <div id="navigator-body">
     <div id="plan-view" class="navigator-page">
     <p id="planner-notice" class="planner-notice" role="status" aria-live="polite" hidden></p>
-      <form class="route-form" aria-label="Plan a trip">
+      <form class="route-form" aria-label="Mission configuration">
         <div class="trip-endpoints">
-          <label class="field-group" for="launch-site"><span>From</span><select id="launch-site" name="launchSiteId">{SPACEPORTS.map(site => <option value={site.id} selected={site.id === "kennedy-space-center"}>{site.name}</option>)}</select></label>
-          <label class="field-group" for="target"><span>To</span><select id="target" name="targetId">
+          <label class="field-group" for="launch-site"><span>Launch site</span><select id="launch-site" name="launchSiteId">{SPACEPORTS.map(site => <option value={site.id} selected={site.id === "kennedy-space-center"}>{site.name}</option>)}</select></label>
+          <label class="field-group" for="target"><span>Target</span><select id="target" name="targetId">
             {Array.from(new Set(DESTINATIONS.map(d => d.group))).map(group => <optgroup label={group}>{DESTINATIONS.filter(d => d.group === group).map(d => <option value={d.id} selected={d.id === "iss"}>{d.name}{d.status === "unavailable" ? " · Not implemented" : d.status === "conceptual" ? " · Preview" : ""}</option>)}</optgroup>)}
           </select></label>
         </div>
-        <details class="disclosure" id="trip-options"><summary>Trip options</summary><div class="disclosure-body">
+        <details class="disclosure" id="trip-options"><summary>Mission parameters</summary><div class="disclosure-body">
         <div id="departure-options">
-          <label class="checkbox-field" for="auto-launch-window"><input id="auto-launch-window" type="checkbox" checked /><span>Find launch times in the next 72 hours</span></label>
+          <label class="checkbox-field" for="auto-launch-window"><input id="auto-launch-window" type="checkbox" checked /><span>Search launch windows over 72 h</span></label>
           <label class="field-group manual-departure" for="launch-time" hidden><span>Launch time (UTC)</span><input id="launch-time" name="launchTime" type="datetime-local" step="1" required disabled /><small class="field-hint">Entered in UTC, regardless of your device time zone.</small></label>
         </div>
         <details class="vehicle-picker disclosure" id="vehicle-setup">
@@ -35,17 +35,17 @@ import RouteDetails from "./RouteDetails.astro";
             <p class="muted-copy">Launch-site geometry is modeled; pad infrastructure and operational compatibility are not verified.</p>
           </div>
         </details>
-          <label class="field-group" for="payload-mass"><span>Spacecraft launch mass (kg)</span><input id="payload-mass" type="number" min="1" step="any" value={f9.payloadMassKilograms} /><small class="field-hint">Includes onboard spacecraft propellant.</small></label>
-          <label class="field-group" for="parking-altitude"><span>Parking orbit altitude (km)</span><input id="parking-altitude" type="number" min="185" max="1000" step="any" value={f9.targetParkingAltitudeMeters / 1000} /></label>
-          <label class="field-group" for="ascent-load-profile"><span>Ascent loads</span><select id="ascent-load-profile"><option value="standard">Standard · 4.0 g cap</option><option value="reduced-load">Reduced load · 3.5 g cap</option><option value="custom">Custom cap</option></select><small class="field-hint">Educational throttle presets, not operational launch profiles.</small></label>
+          <label class="field-group" for="payload-mass"><span>Spacecraft mass (kg)</span><input id="payload-mass" type="number" min="1" step="any" value={f9.payloadMassKilograms} /><small class="field-hint">Includes onboard spacecraft propellant.</small></label>
+          <label class="field-group" for="parking-altitude"><span>Parking altitude (km)</span><input id="parking-altitude" type="number" min="185" max="1000" step="any" value={f9.targetParkingAltitudeMeters / 1000} /></label>
+          <label class="field-group" for="ascent-load-profile"><span>Ascent loads</span><select id="ascent-load-profile"><option value="standard">Standard · 4.0 g cap</option><option value="reduced-load">Reduced load · 3.5 g cap</option><option value="custom">Custom cap</option></select><small class="field-hint">Simulated acceleration limits.</small></label>
           <VehicleParameters />
         </div></details>
-        <button class="calculate-button" type="submit"><span class="calculate-button-label" aria-live="polite">Find routes</span><span class="button-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 12h18m-6-6 6 6-6 6" /></svg></span><span class="button-spinner" aria-hidden="true"></span></button>
+        <button class="calculate-button" type="submit"><span class="calculate-button-label" aria-live="polite">Compute trajectories</span><span class="button-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 12h18m-6-6 6 6-6 6" /></svg></span><span class="button-spinner" aria-hidden="true"></span></button>
       </form>
       <RouteChoices />
     </div>
-    <section id="details-view" class="navigator-page" aria-label="Journey details" tabindex="-1" inert aria-hidden="true">
-  <header class="details-panel-header"><button type="button" data-close-details aria-label="Back to route choices">← Back</button><h2>Journey details</h2></header>
+    <section id="details-view" class="navigator-page" aria-label="Trajectory details" tabindex="-1" inert aria-hidden="true">
+  <header class="details-panel-header"><button type="button" data-close-details aria-label="Back to route choices">← Back</button><h2>Trajectory details</h2></header>
   <div class="trip-summary"><strong data-trip-summary></strong><p class="muted-copy" data-vehicle-summary></p></div>
   <RouteDetails />
     </section>
