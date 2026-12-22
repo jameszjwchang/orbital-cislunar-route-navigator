@@ -1,5 +1,4 @@
 ---
-import TrackingStatus from "./TrackingStatus.astro";
 const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
 ---
 <nav class="map-controls" aria-label="Map controls">
@@ -9,13 +8,12 @@ const aboutUrl = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/about`;
     <button type="button" data-cesium-action="focus-earth" aria-pressed="true">Earth overview</button>
   </div></details>
   <details class="map-menu"><summary>Explore</summary><div class="map-menu-content">
-    <button type="button" data-cesium-action="focus-iss" aria-pressed="false" disabled>ISS</button>
+    <button type="button" data-cesium-action="focus-iss" aria-controls="iss-tracking" aria-pressed="false" disabled>ISS</button>
     <button type="button" data-cesium-action="focus-moon" aria-pressed="false">Moon</button>
   </div></details>
   <details class="map-menu"><summary>Layers</summary><div class="map-menu-content">
     <label class="checkbox-field"><input type="checkbox" id="layer-sites" checked />Launch sites</label>
     <label class="checkbox-field"><input type="checkbox" id="layer-tracks" checked />ISS orbit trails</label>
   </div></details>
-  <details class="map-menu iss-menu"><summary>ISS</summary><div class="map-menu-content iss-menu-content"><TrackingStatus /></div></details>
   <a class="map-toolbar-link" href={aboutUrl}>About ↗</a>
 </nav>

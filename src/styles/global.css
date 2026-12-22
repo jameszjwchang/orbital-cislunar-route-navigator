@@ -60,7 +60,6 @@ button {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  transition: border-color 180ms ease, background 180ms ease, color 180ms ease;
 }
 
 button:hover {
@@ -230,12 +229,9 @@ a:focus-visible {
   letter-spacing: 0.06em;
   text-decoration: none;
   text-transform: uppercase;
-  transition: color 160ms ease;
-}
-
-.about-link:hover,
-.back-link:hover {
-  color: var(--text);
+  width: fit-content;
+  padding: 5px 8px;
+  margin-inline: -8px;
 }
 
 .panel-heading {
@@ -334,7 +330,6 @@ h2 {
   font-weight: 600;
   letter-spacing: 0.015em;
   text-transform: none;
-  transition: border-color 160ms ease, background 160ms ease;
 }
 
 .field-group select:hover,
@@ -473,7 +468,6 @@ h2 {
   background: #0a0d10;
   content: "";
   transform: translateX(-102%);
-  transition: transform 220ms ease;
 }
 
 .calculate-button:hover {
@@ -737,15 +731,17 @@ h2 {
 }
 
 .iss-tracking {
-  display: grid;
-  gap: 9px;
-  padding: 12px 0 2px;
-  border-top: 1px solid var(--line);
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  pointer-events: auto;
+  padding: 16px;
+  background: var(--panel);
   color: var(--muted);
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: .8rem;
 }
 
 .iss-tracking-heading,
@@ -1108,7 +1104,6 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .route-panel .result-metric { grid-template-columns: 1fr; gap: 6px; }
 .route-panel .result-metric span { font-size: .8rem; text-transform: none; letter-spacing: 0; color: var(--muted); font-weight: 400; }
 .route-panel .result-metric strong { font-size: .875rem; font-weight: 400; text-align: left; overflow-wrap: anywhere; }
-.iss-menu .iss-tracking { display: block; padding: 0; border: 0; font-size: .8rem; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .iss-tracking-heading { line-height: 1.5; display: grid; gap: 6px; }
 .iss-tracking-heading strong { text-align: left; font-weight: 400; }
 .iss-tracking-details { margin-top: 12px; }
@@ -1122,7 +1117,6 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .map-menu-content button { text-align: left; padding: 10px; }
 .map-menu-content .checkbox-field { min-height: 44px; font-size: .875rem; }
 .map-toolbar-link { text-decoration: none; white-space: nowrap; }
-.map-menu > summary:hover, .map-menu[open] > summary, .map-toolbar-link:hover { color: var(--accent-bright); }
 .sheet-toggle { display: none; }
 @media (max-width: 1000px) {
   .map-controls { left: auto; right: 76px; }
@@ -1173,11 +1167,14 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .ascent-advisory summary { cursor: pointer; padding: 10px 0; font-size: .875rem; line-height: 1.5; }
 .ascent-advisory p { font-size: .8rem; line-height: 1.5; color: var(--muted); }
 
-/* Keep the ISS readout within the viewport at every map-toolbar size. */
-.map-menu .iss-menu-content { left: auto; right: 0; width: min(360px, calc(100vw - 24px)); min-width: 0; max-height: calc(100dvh - 90px); overflow-y: auto; padding: 16px; }
+@media (max-width: 1040px) {
+  .iss-tracking { top: 68px; max-height: calc(100dvh - 88px); }
+}
 @media (max-width: 900px) {
-  .map-controls .iss-menu { position: static; }
-  .map-controls .iss-menu .iss-menu-content { left: 0; right: auto; }
+  .iss-tracking {
+    right: 12px;
+    max-height: calc(100dvh - var(--sheet-height, 265px) - 80px);
+  }
 }
 
 /* Two pages share one clipped sidebar; each keeps its own scroll position. */
@@ -1193,12 +1190,9 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   scrollbar-width: thin;
   scrollbar-gutter: stable;
   padding: 16px;
-  transition: transform 300ms cubic-bezier(.22, .61, .36, 1), visibility 0s 300ms;
 }
-#plan-view { transform: translateX(0); visibility: visible; transition-delay: 0s; }
-#details-view { position: absolute; inset: 0; transform: translateX(100%); visibility: hidden; }
-.is-showing-details #plan-view { position: absolute; inset: 0; transform: translateX(-100%); visibility: hidden; transition-delay: 0s, 300ms; }
-.is-showing-details #details-view { position: relative; transform: translateX(0); visibility: visible; transition-delay: 0s; }
+#details-view, .is-showing-details #plan-view { display: none; }
+.is-showing-details #details-view { display: block; }
 .details-panel-header { display: flex; align-items: center; gap: 12px; position: sticky; top: -16px; z-index: 2; margin: -16px -16px 18px; padding: 12px 16px; background: rgba(48, 48, 48, .47); border-bottom: 1px solid var(--line); }
 .details-panel-header h2 { margin: 0; }
 .details-panel-header button { padding: 8px 0; color: var(--accent); background: transparent; border: 0; white-space: nowrap; }
@@ -1206,9 +1200,6 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   .route-panel .planner-header { margin: 0; padding: 0; }
   .navigator-page { max-height: calc(62dvh - 32px); padding: 16px 20px; }
   .details-panel-header { margin-right: -20px; margin-left: -20px; padding-right: 20px; padding-left: 20px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .navigator-page { transition: none; }
 }
 
 /* Tabular, monospaced figures keep scientific readouts easy to compare. */
@@ -1314,12 +1305,24 @@ strong { font-weight: 600; }
 .details-panel-header { background: black; }
 .map-controls { gap: 0; }
 .map-menu > summary, .map-toolbar-link { min-height: 40px; padding: 8px 11px; font-size: .8125rem; font-weight: 400; }
-.map-menu[open] > summary, .map-menu > summary:hover, .map-toolbar-link:hover,
-.disclosure > summary:hover, .advanced-parameters summary:hover { text-decoration: underline; text-underline-offset: 4px; }
+.route-panel summary {
+  margin-inline: -8px;
+  padding-inline: 8px;
+}
+.route-panel .advanced-parameters summary { padding-right: 34px; }
+.advanced-parameters summary::after { right: 12px; }
+.app-shell summary, .map-toolbar-link, .map-menu-content button:enabled { color: #bbb; }
+.map-menu[open] > summary { color: white; }
+.vehicle-picker > summary > span:first-child, .vehicle-picker .change-label { color: inherit; }
+@media (hover: hover) {
+  .app-shell summary:hover, .map-toolbar-link:hover, .map-menu-content button:enabled:hover,
+  .back-link:hover, .about-link:hover {
+    color: white;
+  }
+}
 .map-menu-content { top: 40px; }
 .map-menu-content { background: var(--panel); border: none; box-shadow: none; }
 .map-menu-content button { border: none; background: transparent; }
-.map-menu-content button:hover { background: #222; }
 .orbit-data {
   position: absolute;
   bottom: 42px;

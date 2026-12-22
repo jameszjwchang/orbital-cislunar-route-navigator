@@ -921,7 +921,7 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
 
       if (action === "focus-departure") focusDeparture(viewer);
       if (action === "focus-destination") {
-        if (getSelect("target")?.value === "iss") focusIss(viewer);
+        if (getSelect("target")?.value === "iss") focusIss(viewer, "destination");
         else focusMoon(viewer);
       }
       button.closest("details")?.removeAttribute("open");
@@ -934,7 +934,7 @@ function wireInterfaceControls(viewer: Viewer, launchMarkers: Map<string, Entity
       }
 
       if (action === "focus-iss") {
-        focusIss(viewer);
+        focusIss(viewer, "explore");
       }
 
     });
@@ -2443,13 +2443,13 @@ function focusMoon(viewer: Viewer): void {
   viewer.scene.requestRender();
 }
 
-function focusIss(viewer: Viewer): void {
+function focusIss(viewer: Viewer, source: "explore" | "destination"): void {
   if (!liveIssEntity) {
     return;
   }
 
   const requestSequence = prepareFocusChange(viewer, true);
-  setSelectedFocusButton("iss");
+  setSelectedFocusButton("iss", source === "explore");
   applyIssZoomLimits(viewer);
   const target = getFocusTarget(viewer, "iss");
   if (target) {
@@ -2462,7 +2462,10 @@ function focusIss(viewer: Viewer): void {
   activateFocus(viewer, "iss", requestSequence);
 }
 
-function setSelectedFocusButton(mode: FocusMode | null): void {
+function setSelectedFocusButton(mode: FocusMode | null, showIssStatus = false): void {
+  const status = document.getElementById("iss-tracking");
+  if (status) status.hidden = !showIssStatus;
+
   document
     .querySelectorAll<HTMLButtonElement>('[data-cesium-action^="focus-"]')
     .forEach((button) => {
