@@ -46,7 +46,7 @@ import {
 import { SPACEPORTS, getSpaceportById } from "@/lib/orbital/spaceports";
 import { DEFAULT_FALCON_9_PARAMETERS } from "@/lib/orbital/launchVehicles";
 import { DEFAULT_TRANSFER_VEHICLE_PARAMETERS } from "@/lib/orbital/transferVehicles";
-import { getIssOmmEpoch, loadIssOmm, sampleIssOrbit } from "@/lib/orbital/issEphemeris";
+import { getIssOmmEpoch, isIssFallback, loadIssOmm, sampleIssOrbit } from "@/lib/orbital/issEphemeris";
 import {
   clampZoomCenterDistance,
   getLogarithmicZoomCenterDistance,
@@ -121,13 +121,6 @@ const IMAGERY_ALPHA_EPSILON = 0.01;
 const MOON_ROUTE_CONTROL_DISTANCE_RATIO = 0.42;
 const MOON_ROUTE_SIDE_OFFSET_RATIO = 0.18;
 const MOON_ROUTE_UP_OFFSET_RATIO = 0.12;
-const PERFORMANCE_UPDATE_INTERVAL_MS = 500;
-const PERFORMANCE_SAMPLE_COUNT = 240;
-const GPU_TIMER_SAMPLE_STRIDE = 4;
-const MAX_PENDING_GPU_QUERIES = 8;
-const MAX_FRAME_INTERVAL_SAMPLE_MS = 60_000;
-const MS_PER_SECOND = 1_000;
-const NANOSECONDS_PER_MILLISECOND = 1_000_000;
 const PUBLIC_ARCGIS_WORLD_IMAGERY_URL =
   "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer";
 const POWERED_ASCENT_COLOR = Color.fromCssColorString("#35D3FF");
@@ -191,64 +184,10 @@ const ISS_ZOOM_PROFILE: LogarithmicZoomProfile = {
   maximumClearanceMeters: ISS_MAX_VIEW_DISTANCE_METERS
 };
 
-interface FrustumCommandStats {
-  indices?: number[];
-}
-
-interface SceneCommandInternals {
-  frameState?: {
-    commandList?: unknown[];
-  };
-  frustumCommandsList?: FrustumCommandStats[];
-}
-
 interface SceneContextInternals {
   context?: {
     _gl?: WebGLRenderingContext | WebGL2RenderingContext;
   };
-}
-
-interface DisjointTimerQueryWebGl2 {
-  GPU_DISJOINT_EXT: number;
-  TIME_ELAPSED_EXT: number;
-}
-
-interface GpuFrameTimer {
-  beginFrame: () => void;
-  collectSamples: () => number[];
-  endFrame: () => void;
-}
-
-interface PerformanceSamples {
-  cpuTimesMs: RollingSampleBuffer;
-  frameIntervalsMs: RollingSampleBuffer;
-  gpuTimesMs: RollingSampleBuffer;
-  gpuTimingSupported: boolean;
-}
-
-class RollingSampleBuffer {
-  private readonly samples: number[];
-  private count = 0;
-  private nextIndex = 0;
-
-  constructor(private readonly capacity: number) {
-    this.samples = new Array<number>(capacity);
-  }
-
-  push(value: number): void {
-    this.samples[this.nextIndex] = value;
-    this.nextIndex = (this.nextIndex + 1) % this.capacity;
-    this.count = Math.min(this.count + 1, this.capacity);
-  }
-
-  clear(): void {
-    this.count = 0;
-    this.nextIndex = 0;
-  }
-
-  values(): number[] {
-    return this.samples.slice(0, this.count);
-  }
 }
 
 type RegisterDetailImageryLayer = (layer: ImageryLayer) => void;
@@ -290,7 +229,6 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
     timeline: false,
     msaaSamples: 1
   });
-  if (viewer.scene.skyBox) viewer.scene.skyBox.show = false;
   const overviewLayer = createEarthOverviewLayer(viewer);
   viewer.imageryLayers.add(overviewLayer);
   const naturalEarthDetailLayer = createNaturalEarthLayer();
@@ -304,7 +242,6 @@ async function initializeCesium(target: HTMLElement): Promise<void> {
   applyEarthZoomLimits(viewer);
   configureLogarithmicWheelZoom(target, viewer);
   configureRealtimeLighting(viewer);
-  configurePerformanceMonitor(viewer);
   configurePersistentFocus(viewer);
   void upgradeImageryWhenAvailable(viewer, registerDetailImageryLayer);
 
@@ -586,259 +523,6 @@ function configureRealtimeLighting(viewer: Viewer): void {
   viewer.scene.globe.dynamicAtmosphereLighting = true;
   viewer.scene.globe.dynamicAtmosphereLightingFromSun = true;
   viewer.scene.globe.lambertDiffuseMultiplier = 0.92;
-}
-
-function configurePerformanceMonitor(viewer: Viewer): void {
-  const frameIntervalsMs = new RollingSampleBuffer(PERFORMANCE_SAMPLE_COUNT);
-  const cpuTimesMs = new RollingSampleBuffer(PERFORMANCE_SAMPLE_COUNT);
-  const gpuTimesMs = new RollingSampleBuffer(PERFORMANCE_SAMPLE_COUNT);
-  const gpuTimer = createGpuFrameTimer(viewer);
-  const performancePopover = document.querySelector<HTMLDetailsElement>(".performance-popover");
-  let monitoringEnabled = performancePopover?.open ?? true;
-  let cpuFrameStartTimeMs: number | null = null;
-  let lastFrameCompletionTimeMs: number | null = null;
-  let lastUpdateTimeMs = 0;
-
-  performancePopover?.addEventListener("toggle", () => {
-    monitoringEnabled = performancePopover.open;
-    if (!monitoringEnabled) {
-      return;
-    }
-
-    frameIntervalsMs.clear();
-    cpuTimesMs.clear();
-    gpuTimesMs.clear();
-    cpuFrameStartTimeMs = null;
-    lastFrameCompletionTimeMs = null;
-    lastUpdateTimeMs = 0;
-    viewer.scene.requestRender();
-  });
-
-  viewer.scene.preUpdate.addEventListener(() => {
-    if (monitoringEnabled) {
-      cpuFrameStartTimeMs = performance.now();
-    }
-  });
-
-  viewer.scene.preRender.addEventListener(() => {
-    if (monitoringEnabled) {
-      gpuTimer?.beginFrame();
-    }
-  });
-
-  viewer.scene.postRender.addEventListener(() => {
-    if (!monitoringEnabled) {
-      return;
-    }
-
-    const nowMs = performance.now();
-    gpuTimer?.endFrame();
-
-    if (cpuFrameStartTimeMs !== null) {
-      const cpuTimeMs = nowMs - cpuFrameStartTimeMs;
-      if (isValidPerformanceSample(cpuTimeMs)) {
-        cpuTimesMs.push(cpuTimeMs);
-      }
-    }
-    cpuFrameStartTimeMs = null;
-
-    if (lastFrameCompletionTimeMs !== null) {
-      const frameIntervalMs = nowMs - lastFrameCompletionTimeMs;
-      if (isValidPerformanceSample(frameIntervalMs, MAX_FRAME_INTERVAL_SAMPLE_MS)) {
-        frameIntervalsMs.push(frameIntervalMs);
-      }
-    }
-    lastFrameCompletionTimeMs = nowMs;
-
-    for (const gpuTimeMs of gpuTimer?.collectSamples() ?? []) {
-      if (isValidPerformanceSample(gpuTimeMs)) {
-        gpuTimesMs.push(gpuTimeMs);
-      }
-    }
-
-    if (nowMs - lastUpdateTimeMs < PERFORMANCE_UPDATE_INTERVAL_MS) {
-      return;
-    }
-
-    lastUpdateTimeMs = nowMs;
-    updatePerformancePanel(viewer, {
-      cpuTimesMs,
-      frameIntervalsMs,
-      gpuTimesMs,
-      gpuTimingSupported: gpuTimer !== null
-    });
-  });
-}
-
-function createGpuFrameTimer(viewer: Viewer): GpuFrameTimer | null {
-  const sceneInternals = viewer.scene as unknown as SceneContextInternals;
-  const gl = sceneInternals.context?._gl;
-
-  if (
-    !gl ||
-    typeof WebGL2RenderingContext === "undefined" ||
-    !(gl instanceof WebGL2RenderingContext)
-  ) {
-    return null;
-  }
-
-  const extension = gl.getExtension(
-    "EXT_disjoint_timer_query_webgl2"
-  ) as DisjointTimerQueryWebGl2 | null;
-  if (!extension) {
-    return null;
-  }
-
-  const pendingQueries: WebGLQuery[] = [];
-  let activeQuery: WebGLQuery | null = null;
-  let frameIndex = 0;
-
-  return {
-    beginFrame: () => {
-      const shouldSample = frameIndex % GPU_TIMER_SAMPLE_STRIDE === 0;
-      frameIndex += 1;
-
-      if (
-        !shouldSample ||
-        activeQuery ||
-        pendingQueries.length >= MAX_PENDING_GPU_QUERIES ||
-        gl.isContextLost() ||
-        gl.getQuery(extension.TIME_ELAPSED_EXT, gl.CURRENT_QUERY)
-      ) {
-        return;
-      }
-
-      const query = gl.createQuery();
-      if (!query) {
-        return;
-      }
-
-      try {
-        gl.beginQuery(extension.TIME_ELAPSED_EXT, query);
-        activeQuery = query;
-      } catch {
-        gl.deleteQuery(query);
-      }
-    },
-    endFrame: () => {
-      if (!activeQuery) {
-        return;
-      }
-
-      try {
-        gl.endQuery(extension.TIME_ELAPSED_EXT);
-        pendingQueries.push(activeQuery);
-      } catch {
-        gl.deleteQuery(activeQuery);
-      } finally {
-        activeQuery = null;
-      }
-    },
-    collectSamples: () => {
-      const samples: number[] = [];
-      if (gl.isContextLost()) {
-        return samples;
-      }
-
-      const resultsAreDisjoint = Boolean(gl.getParameter(extension.GPU_DISJOINT_EXT));
-      while (pendingQueries.length > 0) {
-        const query = pendingQueries[0];
-        const resultIsAvailable = Boolean(
-          gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)
-        );
-
-        if (!resultsAreDisjoint && !resultIsAvailable) {
-          break;
-        }
-
-        pendingQueries.shift();
-        if (!resultsAreDisjoint) {
-          const elapsedNanoseconds = Number(gl.getQueryParameter(query, gl.QUERY_RESULT));
-          samples.push(elapsedNanoseconds / NANOSECONDS_PER_MILLISECOND);
-        }
-        gl.deleteQuery(query);
-      }
-
-      return samples;
-    }
-  };
-}
-
-function isValidPerformanceSample(value: number, maximumValue = MS_PER_SECOND): boolean {
-  return Number.isFinite(value) && value > 0 && value < maximumValue;
-}
-
-function updatePerformancePanel(viewer: Viewer, samples: PerformanceSamples): void {
-  const frameIntervalsMs = samples.frameIntervalsMs.values();
-  const cpuTimesMs = samples.cpuTimesMs.values();
-  const gpuTimesMs = samples.gpuTimesMs.values();
-  const averageFrameIntervalMs = getAverage(frameIntervalsMs);
-  const fps = averageFrameIntervalMs > 0 ? MS_PER_SECOND / averageFrameIntervalMs : 0;
-  const drawCommands = getDrawCommandCount(viewer);
-  const cameraAltitudeMeters = getCameraAltitudeMeters(viewer);
-
-  setText("perf-fps", fps > 0 ? fps.toFixed(0) : "--");
-  setText("perf-frame-interval", formatMilliseconds(averageFrameIntervalMs));
-  setText("perf-frame-interval-p95", formatMilliseconds(getPercentile(frameIntervalsMs, 0.95)));
-  setText("perf-frame-interval-p99", formatMilliseconds(getPercentile(frameIntervalsMs, 0.99)));
-  setText("perf-cpu-time", formatMilliseconds(getAverage(cpuTimesMs)));
-  setText(
-    "perf-gpu-time",
-    samples.gpuTimingSupported ? formatMilliseconds(getAverage(gpuTimesMs)) : "Unavailable"
-  );
-  setText("perf-draw-commands", drawCommands === null ? "--" : drawCommands.toString());
-  setText(
-    "perf-canvas-resolution",
-    `${viewer.scene.drawingBufferWidth} x ${viewer.scene.drawingBufferHeight}`
-  );
-  setText("perf-resolution-scale", viewer.resolutionScale.toFixed(2));
-  setText("perf-imagery-layers", viewer.imageryLayers.length.toString());
-  setText("perf-camera-altitude", formatDistance(cameraAltitudeMeters));
-}
-
-function getAverage(values: number[]): number {
-  if (values.length === 0) {
-    return 0;
-  }
-
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function getPercentile(values: number[], percentile: number): number {
-  if (values.length === 0) {
-    return 0;
-  }
-
-  const sortedValues = [...values].sort((a, b) => a - b);
-  const index = Math.min(Math.ceil(percentile * sortedValues.length) - 1, sortedValues.length - 1);
-
-  return sortedValues[Math.max(index, 0)];
-}
-
-function formatMilliseconds(value: number): string {
-  return value > 0 ? `${value.toFixed(1)} ms` : "--";
-}
-
-function getDrawCommandCount(viewer: Viewer): number | null {
-  const sceneInternals = viewer.scene as unknown as SceneCommandInternals;
-  const commandListLength = sceneInternals.frameState?.commandList?.length;
-
-  if (typeof commandListLength === "number" && commandListLength > 0) {
-    return commandListLength;
-  }
-
-  const frustumCommands = sceneInternals.frustumCommandsList;
-  if (!frustumCommands) {
-    return null;
-  }
-
-  const frustumCommandCount = frustumCommands.reduce((total, frustum) => {
-    const indices = frustum.indices ?? [];
-
-    return total + indices.reduce((sum, index) => sum + index, 0);
-  }, 0);
-
-  return frustumCommandCount > 0 ? frustumCommandCount : null;
 }
 
 function configureLogarithmicWheelZoom(target: HTMLElement, viewer: Viewer): void {
@@ -2247,7 +1931,7 @@ async function initializeIssTracker(viewer: Viewer): Promise<void> {
     const isOnline = navigator.onLine;
     status.dataset.networkState = isOnline ? "online" : "offline";
     status.textContent = isOnline
-      ? "Online · source remains a snapshot"
+      ? !estimateAvailable ? "Online" : isIssFallback() ? "Online · using fallback elements" : "Online · CelesTrak elements"
       : estimateAvailable
         ? "Offline · using loaded snapshot"
         : orbitalDataLoadAttempted

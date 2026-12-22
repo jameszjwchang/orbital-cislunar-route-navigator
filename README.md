@@ -107,7 +107,7 @@ npm run build
 
 ### Orbital data and reproducibility
 
-Local runs and ephemeris-dependent numerical tests use the committed [ISS OMM snapshot](public/data/iss-omm.json). The deployment workflow fetches a replacement from CelesTrak at build time and is scheduled every two hours; scheduled execution can be delayed. This refresh updates the deployed artifact, not the committed snapshot. The browser propagates the deployed record locally.
+During `npm run dev`, the server fetches ISS elements from CelesTrak on demand and caches them for two hours. The tracker checks the local endpoint every five minutes. Failed refreshes retain the latest valid elements and retry after five minutes. The committed [ISS OMM snapshot](public/data/iss-omm.json) serves as an offline fallback and a fixed input for numerical tests and local static builds. The deployment workflow fetches a replacement from CelesTrak at build time and is scheduled every two hours; scheduled execution can be delayed. This refresh updates the deployed artifact, not the committed snapshot. The browser propagates the deployed record locally.
 
 To reproduce a calculation, retain:
 

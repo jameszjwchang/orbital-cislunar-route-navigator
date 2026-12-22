@@ -14,34 +14,47 @@ const DEFAULT_TARGET_SAMPLE_COUNT = 121;
 
 export type IssOmmRecord = OMMJsonObject;
 
-let cachedIssOmmPromise: Promise<IssOmmRecord> | null = null;
+let cached: IssOmmRecord | undefined;
+let pending: Promise<IssOmmRecord> | undefined;
+let nextCheck = 0;
+let fallback = false;
 
-export function loadIssOmm(): Promise<IssOmmRecord> {
-  if (!cachedIssOmmPromise) {
-    cachedIssOmmPromise = fetchIssOmm().catch((error) => {
-      cachedIssOmmPromise = null;
-      throw error;
-    });
-  }
+export function isIssFallback() { return fallback; }
 
-  return cachedIssOmmPromise;
+export async function loadIssOmm(): Promise<IssOmmRecord> {
+  if (pending) return pending;
+  if (cached && Date.now() < nextCheck) return cached;
+  pending = fetchIssOmm().finally(() => { pending = undefined; });
+  return pending;
 }
 
 async function fetchIssOmm(): Promise<IssOmmRecord> {
   const baseUrl = import.meta.env.BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${baseUrl}/data/iss-omm.json`, { cache: "no-cache" });
-
-  if (!response.ok) {
-    throw new Error(`ISS orbital data request failed with status ${response.status}.`);
+  try {
+    const response = await fetch(`${baseUrl}/api/iss.json`, { cache: "no-cache" });
+    if (!response.ok) throw new Error(`ISS data HTTP ${response.status}`);
+    const payload = await response.json();
+    const record = readIssRecord(payload.record);
+    const older = cached && getIssOmmEpoch(record) < getIssOmmEpoch(cached);
+    fallback = payload.fallback === true || !!older;
+    if (!cached || !older) cached = record;
+  } catch (error) {
+    fallback = true;
+    if (!cached) {
+      const local = await fetch(`${baseUrl}/data/iss-omm.json`);
+      if (!local.ok) throw error;
+      cached = readIssRecord(await local.json());
+    }
   }
+  nextCheck = Date.now() + 5 * 60_000;
+  return cached;
+}
 
-  const payload: unknown = await response.json();
+export function readIssRecord(payload: unknown): IssOmmRecord {
   const record = Array.isArray(payload) ? payload[0] : payload;
-
-  if (!isIssOmmRecord(record)) {
-    throw new Error("ISS orbital data did not contain a valid OMM record.");
-  }
-
+  if (!isIssOmmRecord(record)) throw new Error("Invalid ISS orbital elements.");
+  const state = propagateIssState(record, getIssOmmEpoch(record));
+  if (!Number.isFinite(magnitude(state.positionMeters))) throw new Error("Invalid ISS state.");
   return record;
 }
 
